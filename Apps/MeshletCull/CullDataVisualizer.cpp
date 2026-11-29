@@ -79,7 +79,7 @@ void CullDataVisualizer::CreateDeviceDependentResources(IDevice* device)
 			.rootParameters		= {
 				RootCBV(0, ShaderStage::Mesh),
 				RootConstants(1, 2, ShaderStage::Mesh),
-				RootSRV(1, ShaderStage::Mesh)
+				RootSRV(0, ShaderStage::Mesh)
 			}
 		};
 		m_rootSignature = device->CreateRootSignature(m_application->GetDefaultDescriptorHeap(), desc);

@@ -39,7 +39,7 @@ VK_PUSH_CONSTANT
 ConstantBuffer<Options> Options : register(b1);
 
 
-StructuredBuffer<CullData> MeshletCullData : BINDING(t1, 0);
+StructuredBuffer<CullData> MeshletCullData : BINDING(t0, 2);
 
 
 [NumThreads(GROUP_SIZE, 1, 1)]
