@@ -75,6 +75,8 @@ public:
 	void Initialize() override;
 
 	void BeginFrame() override;
+
+	uint64_t Flush(bool bWaitForCompletion) override;
 	uint64_t Finish(bool bWaitForCompletion) override;
 
 	void CopyColorBuffer(IColorBuffer* dest, IColorBuffer* src) override;

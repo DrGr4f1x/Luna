@@ -174,6 +174,58 @@ void CommandContext12::Initialize()
 }
 
 
+uint64_t CommandContext12::Flush(bool bWaitForCompletion)
+{
+	assert(m_commandListType == CommandListType::Graphics || m_commandListType == CommandListType::Compute);
+
+	FlushResourceBarriers();
+
+	if (m_bHasPendingDebugEvent)
+	{
+		EndEvent();
+		m_bHasPendingDebugEvent = false;
+	}
+
+	auto deviceManager = GetD3D12DeviceManager();
+
+	Queue& cmdQueue = deviceManager->GetQueue(m_commandListType);
+
+	uint64_t fenceValue = cmdQueue.ExecuteCommandList(m_commandList);
+
+	if (bWaitForCompletion)
+	{
+		cmdQueue.WaitForFence(fenceValue);
+	}
+
+	m_commandList->Reset(m_currentAllocator, nullptr);
+
+	if (m_graphicsRootSignatureDX12)
+	{
+		m_commandList->SetGraphicsRootSignature(m_graphicsRootSignatureDX12);
+	}
+	if (m_computeRootSignatureDX12)
+	{
+		m_commandList->SetComputeRootSignature(m_computeRootSignatureDX12);
+	}
+	if (m_commandListType == CommandListType::Graphics)
+	{
+		if (m_graphicsPipelineState)
+		{
+			m_commandList->SetPipelineState(m_graphicsPipelineState);
+		}
+	}
+	else
+	{ 
+		if (m_computePipelineState)
+		{
+			m_commandList->SetPipelineState(m_computePipelineState);
+		}
+	}
+
+	return fenceValue;
+}
+
+
 uint64_t CommandContext12::Finish(bool bWaitForCompletion)
 {
 	assert(m_commandListType == CommandListType::Graphics || m_commandListType == CommandListType::Compute);

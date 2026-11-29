@@ -72,6 +72,8 @@ public:
 
 	virtual void BeginFrame() = 0;
 
+	virtual uint64_t Flush(bool bWaitForCompletion = false) = 0;
+
 	// Flush existing commands and release the current context
 	virtual uint64_t Finish(bool bWaitForCompletion = false) = 0;
 
@@ -237,6 +239,9 @@ public:
 	static void InitializeTexture(const TexturePtr& destTexture, const TextureInitializer& texInit);
 
 	static void BuildAccelerationStructure(const RayTracingBuildInfoBase* buildInfo);
+
+	// Flusg existing commands to the GPU but keep the context alive
+	uint64_t Flush(bool bWaitForCompletion = false);
 
 	// Flush existing commands and release the current context
 	uint64_t Finish(bool bWaitForCompletion = false);

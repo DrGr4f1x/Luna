@@ -267,6 +267,63 @@ void CommandContextVK::BeginFrame()
 }
 
 
+uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
+{
+	assert(m_commandListType == CommandListType::Graphics || m_commandListType == CommandListType::Compute);
+
+	FlushResourceBarriers();
+
+	// TODO
+#if 0
+	if (m_ID.length() > 0)
+	{
+		EngineProfiling::EndBlock(this);
+	}
+#endif
+
+#if ENABLE_VULKAN_DEBUG_MARKERS
+	if (m_hasPendingDebugEvent)
+	{
+		EndEvent();
+		m_hasPendingDebugEvent = false;
+	}
+#endif
+
+	vkEndCommandBuffer(m_commandBuffer);
+
+	auto deviceManager = GetVulkanDeviceManager();
+
+	auto& queue = deviceManager->GetQueue(m_commandListType);
+
+	uint64_t fenceValue = queue.ExecuteCommandList(m_commandBuffer);
+
+	if (bWaitForCompletion)
+	{
+		queue.WaitForFence(fenceValue);
+	}
+
+	vkResetCommandBuffer(m_commandBuffer, 0);
+
+	m_graphicsRootSignature = nullptr;
+	m_computeRootSignature = nullptr;
+
+	if (m_commandListType == CommandListType::Graphics)
+	{
+		SetRootSignature(m_commandListType, m_graphicsRootSignature);
+
+		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
+		vkCmdSetPrimitiveTopology(m_commandBuffer, m_primitiveTopology);
+	}
+	else
+	{
+		SetRootSignature(m_commandListType, m_computeRootSignature);
+
+		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_computePipeline);
+	}
+
+	return fenceValue;
+}
+
 uint64_t CommandContextVK::Finish(bool bWaitForCompletion)
 {
 	assert(m_commandListType == CommandListType::Graphics || m_commandListType == CommandListType::Compute);

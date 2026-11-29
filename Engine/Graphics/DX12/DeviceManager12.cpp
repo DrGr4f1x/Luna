@@ -425,10 +425,6 @@ void DeviceManager::CreateDeviceResources()
 			return;
 		}
 
-		// LunaPy: a relative SDK path is resolved against the process EXE's directory. Pass an absolute path to
-		// the D3D12 folder next to the module that contains the engine instead. For a normal app EXE this is
-		// the same folder; when the engine lives in a DLL loaded by another host (e.g. python.exe loading the
-		// Luna bindings) it is the bindings' folder rather than the host's installation directory.
 		const std::string sdkPath = GetAgilitySdkPath();
 		if (!SUCCEEDED(m_sdkConfig->CreateDeviceFactory(D3D12_AGILITY_SDK_VERSION, sdkPath.c_str(), IID_PPV_ARGS(&m_deviceFactory))))
 		{

@@ -41,6 +41,15 @@ CommandContext& CommandContext::Begin(const string id)
 }
 
 
+uint64_t CommandContext::Flush(bool bWaitForCompletion)
+{
+	m_contextImpl->EndEvent();
+	uint64_t fenceValue = m_contextImpl->Finish(bWaitForCompletion);
+
+	return fenceValue;
+}
+
+
 uint64_t CommandContext::Finish(bool bWaitForCompletion)
 {
 	m_contextImpl->EndEvent();
