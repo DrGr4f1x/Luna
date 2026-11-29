@@ -24,6 +24,27 @@ using namespace std;
 using namespace Microsoft::WRL;
 
 
+namespace
+{
+
+// Absolute path of the "D3D12" folder next to the module (EXE or DLL) that contains this code
+std::string GetAgilitySdkPath()
+{
+	HMODULE module = nullptr;
+	GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+		reinterpret_cast<LPCSTR>(&GetAgilitySdkPath), &module);
+
+	std::string pathStr(MAX_PATH, '\0');
+	DWORD length = GetModuleFileNameA(module, pathStr.data(), (DWORD)pathStr.size());
+	pathStr.resize(length);
+
+	std::filesystem::path modulePath{ pathStr };
+	return (modulePath.parent_path() / "D3D12").string() + "\\";
+}
+
+} // anonymous namespace
+
+
 namespace Luna::DX12
 {
 
@@ -404,7 +425,12 @@ void DeviceManager::CreateDeviceResources()
 			return;
 		}
 
-		if (!SUCCEEDED(m_sdkConfig->CreateDeviceFactory(D3D12_AGILITY_SDK_VERSION, ".\\D3D12\\", IID_PPV_ARGS(&m_deviceFactory))))
+		// LunaPy: a relative SDK path is resolved against the process EXE's directory. Pass an absolute path to
+		// the D3D12 folder next to the module that contains the engine instead. For a normal app EXE this is
+		// the same folder; when the engine lives in a DLL loaded by another host (e.g. python.exe loading the
+		// Luna bindings) it is the bindings' folder rather than the host's installation directory.
+		const std::string sdkPath = GetAgilitySdkPath();
+		if (!SUCCEEDED(m_sdkConfig->CreateDeviceFactory(D3D12_AGILITY_SDK_VERSION, sdkPath.c_str(), IID_PPV_ARGS(&m_deviceFactory))))
 		{
 			LogFatal(LogDirectX) << "Failed to create ID3D12DeviceFactory." << endl;
 			return;
