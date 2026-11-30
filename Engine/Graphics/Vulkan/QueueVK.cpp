@@ -12,6 +12,7 @@
 
 #include "QueueVK.h"
 
+#include "Graphics\DeviceManager.h"
 #include "VulkanUtil.h"
 
 using namespace std;
@@ -106,6 +107,21 @@ bool Queue::IsFenceComplete(uint64_t fenceValue)
 	}
 
 	return fenceValue <= m_lastCompletedFenceValue;
+}
+
+
+void Queue::StallForFence(uint64_t fenceValue)
+{
+	Queue* producer = (Queue*)GetDeviceManager()->GetQueue((QueueType)(fenceValue >> 56));
+	AddWaitSemaphore(producer->GetTimelineSemaphore(), fenceValue);
+}
+
+
+void Queue::StallForProducer(const IQueue* producer)
+{
+	const Queue* producerVK = (const Queue*)producer;
+	assert(producer->GetNextFenceValue() > 0);
+	AddWaitSemaphore(producerVK->GetTimelineSemaphore(), producer->GetNextFenceValue() - 1);
 }
 
 

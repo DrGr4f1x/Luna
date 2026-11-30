@@ -170,10 +170,11 @@ void DeviceManager::Present()
 	auto renderCompleteSemaphore = m_renderCompleteSemaphores[m_swapChainIndex];
 
 	// Kick the render complete semaphore
-	Queue& graphicsQueue = GetQueue(QueueType::Graphics);
-	graphicsQueue.AddSignalSemaphore(renderCompleteSemaphore, 0);
-	graphicsQueue.AddWaitSemaphore(graphicsQueue.GetTimelineSemaphore(), graphicsQueue.GetLastSubmittedFenceValue());
-	graphicsQueue.ExecuteCommandList(VK_NULL_HANDLE, m_presentFences[m_activeFrame]->Get());
+	auto graphicsQueue = GetQueue(QueueType::Graphics);
+	Queue* graphicsQueueVK = (Queue*)graphicsQueue;
+	graphicsQueueVK->AddSignalSemaphore(renderCompleteSemaphore, 0);
+	graphicsQueueVK->AddWaitSemaphore(graphicsQueueVK->GetTimelineSemaphore(), graphicsQueue->GetLastSubmittedFenceValue());
+	graphicsQueueVK->ExecuteCommandList(VK_NULL_HANDLE, m_presentFences[m_activeFrame]->Get());
 
 	VkSwapchainKHR swapchain = *m_vkSwapChain;
 
@@ -188,7 +189,7 @@ void DeviceManager::Present()
 	presentInfo.waitSemaphoreCount = 1;
 	presentInfo.pWaitSemaphores = &vkRenderCompleteSemaphore;
 
-	vkQueuePresentKHR(graphicsQueue.GetVkQueue(), &presentInfo);
+	vkQueuePresentKHR(graphicsQueueVK->GetVkQueue(), &presentInfo);
 
 	ReleaseDeferredResources();
 
@@ -205,16 +206,30 @@ void DeviceManager::WaitForGpu()
 }
 
 
+IQueue* DeviceManager::GetQueue(QueueType queueType)
+{
+	return m_queues[(uint32_t)queueType].get();
+}
+
+
+IQueue* DeviceManager::GetQueue(CommandListType commandListType)
+{
+	const auto queueType = CommandListTypeToQueueType(commandListType);
+	return GetQueue(queueType);
+}
+
+
 void DeviceManager::WaitForFence(uint64_t fenceValue)
 {
-	Queue& producer = GetQueue((CommandListType)(fenceValue >> 56));
-	producer.WaitForFence(fenceValue);
+	auto queue = GetQueue((CommandListType)(fenceValue >> 56));
+	queue->WaitForFence(fenceValue);
 }
 
 
 bool DeviceManager::IsFenceComplete(uint64_t fenceValue)
 {
-	return GetQueue(static_cast<CommandListType>(fenceValue >> 56)).IsFenceComplete(fenceValue);
+	return GetQueue(static_cast<CommandListType>(fenceValue >> 56))->IsFenceComplete(fenceValue);
+
 }
 
 
@@ -484,7 +499,7 @@ void DeviceManager::ReleaseImage(CVkImage* image)
 {
 	lock_guard lock(m_deferredReleaseMutex);
 
-	uint64_t nextFence = GetQueue(QueueType::Graphics).GetNextFenceValue();
+	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
 
 	DeferredReleaseResource resource{ nextFence, image, nullptr };
 	m_deferredResources.emplace_back(resource);
@@ -495,7 +510,7 @@ void DeviceManager::ReleaseBuffer(CVkBuffer* buffer)
 {
 	lock_guard lock(m_deferredReleaseMutex);
 
-	uint64_t nextFence = GetQueue(QueueType::Graphics).GetNextFenceValue();
+	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
 
 	DeferredReleaseResource resource{ nextFence, nullptr, buffer };
 	m_deferredResources.emplace_back(resource);
@@ -1638,19 +1653,6 @@ void DeviceManager::ResizeSwapChain()
 }
 
 
-Queue& DeviceManager::GetQueue(QueueType queueType)
-{
-	return *m_queues[(uint32_t)queueType];
-}
-
-
-Queue& DeviceManager::GetQueue(CommandListType commandListType)
-{
-	const auto queueType = CommandListTypeToQueueType(commandListType);
-	return GetQueue(queueType);
-}
-
-
 void DeviceManager::QueueWaitForSemaphore(QueueType queueType, SemaphorePtr semaphore, uint64_t value)
 {
 	m_queues[(uint32_t)queueType]->AddWaitSemaphore(semaphore, value);
@@ -1670,7 +1672,7 @@ void DeviceManager::ReleaseDeferredResources()
 	auto resourceIt = m_deferredResources.begin();
 	while (resourceIt != m_deferredResources.end())
 	{
-		if (GetQueue(QueueType::Graphics).IsFenceComplete(resourceIt->fenceValue))
+		if (GetQueue(QueueType::Graphics)->IsFenceComplete(resourceIt->fenceValue))
 		{
 			resourceIt = m_deferredResources.erase(resourceIt);
 		}

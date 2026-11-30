@@ -110,6 +110,9 @@ public:
 	void Present() final;
 
 	void WaitForGpu() final;
+	IQueue* GetQueue(QueueType queueType) final;
+	IQueue* GetQueue(CommandListType commandListType) final;
+
 	void WaitForFence(uint64_t fenceValue);
 	bool IsFenceComplete(uint64_t fenceValue);
 
@@ -160,8 +163,6 @@ private:
 
 	void ResizeSwapChain();
 
-	Queue& GetQueue(QueueType queueType);
-	Queue& GetQueue(CommandListType commandListType);
 	void QueueWaitForSemaphore(QueueType queueType, std::shared_ptr<Semaphore> semaphore, uint64_t value);
 	void QueueSignalSemaphore(QueueType queueType, std::shared_ptr<Semaphore>, uint64_t value);
 

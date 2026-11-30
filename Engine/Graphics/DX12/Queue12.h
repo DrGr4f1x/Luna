@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "Graphics\Queue.h"
 #include "Graphics\DX12\DirectXCommon.h"
 #include "Graphics\DX12\CommandAllocatorPool12.h"
 
@@ -21,7 +22,7 @@ namespace Luna::DX12
 class GraphicsDevice;
 
 
-class Queue
+class Queue : public IQueue
 {
 public:
 	Queue(ID3D12Device* device, QueueType queueType);
@@ -33,15 +34,16 @@ public:
 	ID3D12CommandAllocator* RequestAllocator();
 	void DiscardAllocator(uint64_t fenceValueForReset, ID3D12CommandAllocator* allocator);
 
-	uint64_t IncrementFence();
-	uint64_t GetLastSubmittedFenceValue() const noexcept { return m_lastSubmittedFenceValue; }
-	uint64_t GetNextFenceValue() const noexcept { return m_nextFenceValue; }
-	bool IsFenceComplete(uint64_t fenceValue);
-	void WaitForFence(uint64_t fenceValue);
-	void WaitForGpu()
-	{
-		WaitForFence(IncrementFence());
-	}
+	// IQueue interface
+	uint64_t IncrementFence() override;
+	bool IsFenceComplete(uint64_t fenceValue) override;
+	void StallForFence(uint64_t fenceValue) override;
+	void StallForProducer(const IQueue* queue) override;
+	void WaitForFence(uint64_t fenceValue) override;
+	uint64_t GetNextFenceValue() const noexcept override { return m_nextFenceValue; }
+	uint64_t GetLastSubmittedFenceValue() const noexcept override { return m_lastSubmittedFenceValue; }
+	uint64_t GetLastCompletedFenceValue() const noexcept override { return m_lastCompletedFenceValue; }
+	
 
 private:
 	wil::com_ptr<ID3D12CommandQueue> m_dxQueue;

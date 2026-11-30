@@ -219,7 +219,11 @@ void CommandContextVK::SetMarker(const char* label)
 void CommandContextVK::Reset()
 {
 	assert(m_commandBuffer == VK_NULL_HANDLE);
-	m_commandBuffer = GetVulkanDeviceManager()->GetQueue(m_commandListType).RequestCommandBuffer();
+
+	auto queue = GetVulkanDeviceManager()->GetQueue(m_commandListType);
+	Queue* queueVK = (Queue*)queue;
+
+	m_commandBuffer = queueVK->RequestCommandBuffer();
 
 	m_graphicsPipelineLayout = VK_NULL_HANDLE;
 	m_computePipelineLayout = VK_NULL_HANDLE;
@@ -256,7 +260,11 @@ void CommandContextVK::Reset()
 void CommandContextVK::Initialize()
 {
 	assert(m_commandBuffer == VK_NULL_HANDLE);
-	m_commandBuffer = GetVulkanDeviceManager()->GetQueue(m_commandListType).RequestCommandBuffer();
+
+	auto queue = GetVulkanDeviceManager()->GetQueue(m_commandListType);
+	Queue* queueVK = (Queue*)queue;
+
+	m_commandBuffer = queueVK->RequestCommandBuffer();
 }
 
 
@@ -293,13 +301,14 @@ uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
 
 	auto deviceManager = GetVulkanDeviceManager();
 
-	auto& queue = deviceManager->GetQueue(m_commandListType);
+	auto queue = deviceManager->GetQueue(m_commandListType);
+	Queue* queueVK = (Queue*)queue;
 
-	uint64_t fenceValue = queue.ExecuteCommandList(m_commandBuffer);
+	uint64_t fenceValue = queueVK->ExecuteCommandList(m_commandBuffer);
 
 	if (bWaitForCompletion)
 	{
-		queue.WaitForFence(fenceValue);
+		queue->WaitForFence(fenceValue);
 	}
 
 	vkResetCommandBuffer(m_commandBuffer, 0);
@@ -350,10 +359,11 @@ uint64_t CommandContextVK::Finish(bool bWaitForCompletion)
 
 	auto deviceManager = GetVulkanDeviceManager();
 
-	auto& queue = deviceManager->GetQueue(m_commandListType);
+	auto queue = deviceManager->GetQueue(m_commandListType);
+	Queue* queueVK = (Queue*)queue;
 
-	uint64_t fenceValue = queue.ExecuteCommandList(m_commandBuffer);
-	queue.DiscardCommandBuffer(fenceValue, m_commandBuffer);
+	uint64_t fenceValue = queueVK->ExecuteCommandList(m_commandBuffer);
+	queueVK->DiscardCommandBuffer(fenceValue, m_commandBuffer);
 	m_commandBuffer = VK_NULL_HANDLE;
 
 	// Recycle dynamic allocations
@@ -364,7 +374,7 @@ uint64_t CommandContextVK::Finish(bool bWaitForCompletion)
 
 	if (bWaitForCompletion)
 	{
-		queue.WaitForFence(fenceValue);
+		queue->WaitForFence(fenceValue);
 	}
 
 	return fenceValue;

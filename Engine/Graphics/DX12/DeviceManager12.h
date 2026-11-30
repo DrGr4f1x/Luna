@@ -61,6 +61,9 @@ public:
 	void Present() final;
 
 	void WaitForGpu() final;
+	IQueue* GetQueue(QueueType queueType) final;
+	IQueue* GetQueue(CommandListType commandListType) final;
+
 	void WaitForFence(uint64_t fenceValue);
 	bool IsFenceComplete(uint64_t fenceValue);
 
@@ -113,9 +116,6 @@ private:
 	void CreateDevice();
 	std::vector<AdapterInfo> EnumerateAdapters();
 	HRESULT EnumAdapter(int32_t adapterIdx, DXGI_GPU_PREFERENCE gpuPreference, IDXGIFactory6* dxgiFactory6, IDXGIAdapter** adapter);
-
-	Queue& GetQueue(QueueType queueType);
-	Queue& GetQueue(CommandListType commandListType);
 
 	void CreateCommandSignatures();
 

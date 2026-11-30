@@ -622,6 +622,9 @@
     <ClInclude Include="Graphics\RayTracing\ShaderBindingTable.h">
       <Filter>Graphics\RayTracing</Filter>
     </ClInclude>
+    <ClInclude Include="Graphics\Queue.h">
+      <Filter>Graphics</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Core">

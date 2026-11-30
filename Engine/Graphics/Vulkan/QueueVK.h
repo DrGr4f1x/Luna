@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "Graphics\Queue.h"
 #include "Graphics\Vulkan\CommandBufferPoolVK.h"
 #include "Graphics\Vulkan\SemaphoreVK.h"
 #include "Graphics\Vulkan\VulkanCommon.h"
@@ -22,7 +23,7 @@ namespace Luna::VK
 class GraphicsDevice;
 
 
-class Queue
+class Queue : public IQueue
 {
 public:
 	Queue(CVkDevice* device, VkQueue queue, QueueType queueType, uint32_t queueFamilyIndex);
@@ -33,17 +34,16 @@ public:
 	VkQueue GetVkQueue() const noexcept { return m_vkQueue; }
 	SemaphorePtr GetTimelineSemaphore() const noexcept { return m_timelineSemaphore; }
 
-	uint64_t IncrementFence();
-	bool IsFenceComplete(uint64_t fenceValue);
-	void WaitForFence(uint64_t fenceValue);
-	void WaitForIdle()
-	{
-		WaitForFence(IncrementFence());
-	}
+	// IQueue interface
+	uint64_t IncrementFence() override;
+	bool IsFenceComplete(uint64_t fenceValue) override;
+	void StallForFence(uint64_t fenceValue) override;
+	void StallForProducer(const IQueue* queue) override;
+	void WaitForFence(uint64_t fenceValue) override;
 
-	uint64_t GetNextFenceValue() const noexcept { return m_nextFenceValue; }
-	uint64_t GetLastCompletedFenceValue() const noexcept { return m_lastCompletedFenceValue; }
-	uint64_t GetLastSubmittedFenceValue() const noexcept { return m_lastSubmittedFenceValue; }
+	uint64_t GetNextFenceValue() const noexcept override { return m_nextFenceValue; }
+	uint64_t GetLastCompletedFenceValue() const noexcept override { return m_lastCompletedFenceValue; }
+	uint64_t GetLastSubmittedFenceValue() const noexcept override { return m_lastSubmittedFenceValue; }
 
 	uint64_t ExecuteCommandList(VkCommandBuffer cmdList, VkFence fence = VK_NULL_HANDLE);
 	VkCommandBuffer RequestCommandBuffer();

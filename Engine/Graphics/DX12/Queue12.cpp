@@ -12,6 +12,8 @@
 
 #include "Queue12.h"
 
+#include "Graphics\DeviceManager.h"
+
 using namespace std;
 using namespace Microsoft::WRL;
 
@@ -104,6 +106,21 @@ bool Queue::IsFenceComplete(uint64_t fenceValue)
 	}
 
 	return fenceValue <= m_lastCompletedFenceValue;
+}
+
+
+void Queue::StallForFence(uint64_t fenceValue)
+{
+	Queue* producer = (Queue*)GetDeviceManager()->GetQueue((QueueType)(fenceValue >> 56));
+	m_dxQueue->Wait(producer->m_dxFence.get(), fenceValue);
+}
+
+
+void Queue::StallForProducer(const IQueue* producer)
+{
+	assert(producer->GetNextFenceValue() > 0);
+	const Queue* producer12 = (const Queue*)producer;
+	m_dxQueue->Wait(producer12->m_dxFence.get(), producer->GetNextFenceValue() - 1);
 }
 
 

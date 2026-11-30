@@ -195,6 +195,7 @@
     <ClInclude Include="Graphics\PipelineState.h" />
     <ClInclude Include="Graphics\PixelBuffer.h" />
     <ClInclude Include="Graphics\QueryHeap.h" />
+    <ClInclude Include="Graphics\Queue.h" />
     <ClInclude Include="Graphics\RayTracing\RayTracingGeometry.h" />
     <ClInclude Include="Graphics\RayTracing\RayTracingPipeline.h" />
     <ClInclude Include="Graphics\RayTracing\ShaderBindingTable.h" />

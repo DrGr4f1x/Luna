@@ -22,6 +22,7 @@ namespace Luna
 // Forward declarations
 class CommandContext;
 class IDevice;
+class IQueue;
 struct DeviceCaps;
 
 
@@ -94,7 +95,10 @@ public:
 	virtual void BeginFrame() = 0;
 	virtual void Present() = 0;
 
+	// Synchronization
 	virtual void WaitForGpu() = 0;
+	virtual IQueue* GetQueue(QueueType queueType) = 0;
+	virtual IQueue* GetQueue(CommandListType commandListType) = 0;
 
 	virtual void SetWindowSize(uint32_t width, uint32_t height) = 0;
 	virtual void CreateDeviceResources() = 0;

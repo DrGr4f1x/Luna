@@ -308,7 +308,7 @@ void DeviceManager::BeginFrame()
 
 	m_backBufferIndex = m_dxSwapChain->GetCurrentBackBufferIndex();
 	
-	GetQueue(CommandListType::Graphics).WaitForFence(m_fenceValues[m_backBufferIndex]);
+	GetQueue(CommandListType::Graphics)->WaitForFence(m_fenceValues[m_backBufferIndex]);
 
 	//// If the next frame is not ready to be rendered yet, wait until it is ready.
 	//if (m_fence->GetCompletedValue() < m_fenceValues[m_backBufferIndex])
@@ -331,7 +331,7 @@ void DeviceManager::Present()
 
 	m_dxSwapChain->Present(vsync, presentFlags);
 
-	m_fenceValues[m_backBufferIndex] = GetQueue(CommandListType::Graphics).GetLastSubmittedFenceValue();
+	m_fenceValues[m_backBufferIndex] = GetQueue(CommandListType::Graphics)->GetLastSubmittedFenceValue();
 
 	ReleaseDeferredResources();
 
@@ -345,23 +345,37 @@ void DeviceManager::WaitForGpu()
 {
 	if (m_bQueuesCreated)
 	{
-		m_queues[(uint32_t)QueueType::Graphics]->WaitForGpu();
-		m_queues[(uint32_t)QueueType::Compute]->WaitForGpu();
-		m_queues[(uint32_t)QueueType::Copy]->WaitForGpu();
+		m_queues[(uint32_t)QueueType::Graphics]->WaitForIdle();
+		m_queues[(uint32_t)QueueType::Compute]->WaitForIdle();
+		m_queues[(uint32_t)QueueType::Copy]->WaitForIdle();
 	}
+}
+
+
+IQueue* DeviceManager::GetQueue(QueueType queueType)
+{
+	return m_queues[(uint32_t)queueType].get();
+}
+
+
+IQueue* DeviceManager::GetQueue(CommandListType commandListType)
+{
+	const auto queueType = CommandListTypeToQueueType(commandListType);
+	return GetQueue(queueType);
 }
 
 
 void DeviceManager::WaitForFence(uint64_t fenceValue)
 {
-	Queue& producer = GetQueue((CommandListType)(fenceValue >> 56));
-	producer.WaitForFence(fenceValue);
+	auto queue = GetQueue((CommandListType)(fenceValue >> 56));
+	queue->WaitForFence(fenceValue);
 }
 
 
 bool DeviceManager::IsFenceComplete(uint64_t fenceValue)
 {
-	return GetQueue(static_cast<CommandListType>(fenceValue >> 56)).IsFenceComplete(fenceValue);
+	return GetQueue(static_cast<CommandListType>(fenceValue >> 56))->IsFenceComplete(fenceValue);
+
 }
 
 
@@ -450,7 +464,9 @@ void DeviceManager::CreateDeviceResources()
 	m_queues[(uint32_t)QueueType::Compute] = make_unique<Queue>(m_dxDevice.get(), QueueType::Compute);
 	m_queues[(uint32_t)QueueType::Copy] = make_unique<Queue>(m_dxDevice.get(), QueueType::Copy);
 	m_bQueuesCreated = true;
-	GetQueue(QueueType::Graphics).GetCommandQueue()->GetTimestampFrequency(&m_timestampFrequency);
+
+	Queue* queue12 = (Queue*)GetQueue(QueueType::Graphics);
+	queue12->GetCommandQueue()->GetTimestampFrequency(&m_timestampFrequency);
 
 	// Create a fence for tracking GPU execution progress
 	ThrowIfFailed(m_dxDevice->CreateFence(m_fenceValues[m_backBufferIndex], D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)));
@@ -534,9 +550,10 @@ void DeviceManager::CreateWindowSizeDependentResources()
 		};
 
 		// Create a swap chain for the window.
+		Queue* queue12 = (Queue*)GetQueue(QueueType::Graphics);
 		wil::com_ptr<IDXGISwapChain1> swapChain;
 		ThrowIfFailed(m_dxgiFactory->CreateSwapChainForHwnd(
-			GetQueue(QueueType::Graphics).GetCommandQueue(),
+			queue12->GetCommandQueue(),
 			m_desc.hwnd,
 			&swapChainDesc,
 			&fsSwapChainDesc,
@@ -606,7 +623,8 @@ void DeviceManager::CreateNewCommandList(
 	ID3D12CommandSignature** drawIndexedIndirectSignature,
 	ID3D12CommandSignature** dispatchIndirectSignature)
 {
-	*allocator = GetQueue(commandListType).RequestAllocator();
+	Queue* queue12 = (Queue*)GetQueue(commandListType);
+	*allocator = queue12->RequestAllocator();
 
 	assert_succeeded(m_dxDevice->CreateCommandList(1, CommandListTypeToDX12(commandListType), *allocator, nullptr, IID_PPV_ARGS(commandList)));
 
@@ -728,7 +746,7 @@ void DeviceManager::ReleaseResource(ID3D12Resource* resource, D3D12MA::Allocatio
 {
 	lock_guard lock(m_deferredReleaseMutex);
 
-	uint64_t nextFence = GetQueue(QueueType::Graphics).GetNextFenceValue();
+	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
 
 	DeferredReleaseResource deferredResource{ nextFence, resource, allocation };
 	m_deferredResources.emplace_back(deferredResource);
@@ -739,7 +757,7 @@ void DeviceManager::ReleaseAllocation(D3D12MA::Allocation* allocation)
 {
 	lock_guard lock(m_deferredReleaseMutex);
 
-	uint64_t nextFence = GetQueue(QueueType::Graphics).GetNextFenceValue();
+	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
 
 	DeferredReleaseResource deferredResource{ nextFence, nullptr, allocation };
 	m_deferredResources.emplace_back(deferredResource);
@@ -964,19 +982,6 @@ HRESULT DeviceManager::EnumAdapter(int32_t adapterIdx, DXGI_GPU_PREFERENCE gpuPr
 	{
 		return dxgiFactory6->EnumAdapterByGpuPreference((UINT)adapterIdx, gpuPreference, IID_PPV_ARGS(adapter));
 	}
-}
-
-
-Queue& DeviceManager::GetQueue(QueueType queueType)
-{
-	return *m_queues[(uint32_t)queueType];
-}
-
-
-Queue& DeviceManager::GetQueue(CommandListType commandListType)
-{
-	const auto queueType = CommandListTypeToQueueType(commandListType);
-	return GetQueue(queueType);
 }
 
 
@@ -1216,7 +1221,7 @@ void DeviceManager::ReleaseDeferredResources()
 	auto resourceIt = m_deferredResources.begin();
 	while (resourceIt != m_deferredResources.end())
 	{
-		if (GetQueue(QueueType::Graphics).IsFenceComplete(resourceIt->fenceValue))
+		if (GetQueue(QueueType::Graphics)->IsFenceComplete(resourceIt->fenceValue))
 		{
 			resourceIt = m_deferredResources.erase(resourceIt);
 		}

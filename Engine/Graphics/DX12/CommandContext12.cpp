@@ -133,7 +133,11 @@ void CommandContext12::Reset()
 	// We only call Reset() on previously freed contexts.  The command list persists, but we must
 	// request a new allocator.
 	assert(m_commandList != nullptr && m_currentAllocator == nullptr);
-	m_currentAllocator = GetD3D12DeviceManager()->GetQueue(m_commandListType).RequestAllocator();
+
+	IQueue* queue = GetD3D12DeviceManager()->GetQueue(m_commandListType);
+	Queue* queue12 = (Queue*)queue;
+
+	m_currentAllocator = queue12->RequestAllocator();
 	m_commandList->Reset(m_currentAllocator, nullptr);
 
 	m_graphicsRootSignature = nullptr;
@@ -188,13 +192,14 @@ uint64_t CommandContext12::Flush(bool bWaitForCompletion)
 
 	auto deviceManager = GetD3D12DeviceManager();
 
-	Queue& cmdQueue = deviceManager->GetQueue(m_commandListType);
+	IQueue* cmdQueue = deviceManager->GetQueue(m_commandListType);
+	Queue* cmdQueue12 = (Queue*)cmdQueue;
 
-	uint64_t fenceValue = cmdQueue.ExecuteCommandList(m_commandList);
+	uint64_t fenceValue = cmdQueue12->ExecuteCommandList(m_commandList);
 
 	if (bWaitForCompletion)
 	{
-		cmdQueue.WaitForFence(fenceValue);
+		cmdQueue->WaitForFence(fenceValue);
 	}
 
 	m_commandList->Reset(m_currentAllocator, nullptr);
@@ -250,10 +255,11 @@ uint64_t CommandContext12::Finish(bool bWaitForCompletion)
 
 	auto deviceManager = GetD3D12DeviceManager();
 
-	Queue& cmdQueue = deviceManager->GetQueue(m_commandListType);
+	IQueue* cmdQueue = deviceManager->GetQueue(m_commandListType);
+	Queue* cmdQueue12 = (Queue*)cmdQueue;
 
-	uint64_t fenceValue = cmdQueue.ExecuteCommandList(m_commandList);
-	cmdQueue.DiscardAllocator(fenceValue, m_currentAllocator);
+	uint64_t fenceValue = cmdQueue12->ExecuteCommandList(m_commandList);
+	cmdQueue12->DiscardAllocator(fenceValue, m_currentAllocator);
 	m_currentAllocator = nullptr;
 
 	m_dynamicViewDescriptorHeap.CleanupUsedHeaps(fenceValue);
