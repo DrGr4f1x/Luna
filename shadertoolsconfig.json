@@ -1,0 +1,8 @@
+{
+  "hlsl.preprocessorDefinitions": {
+    "DX12": "1"
+  },
+  "hlsl.additionalIncludeDirectories": [
+    "Engine/Graphics/Shaders/Common"
+  ]
+}

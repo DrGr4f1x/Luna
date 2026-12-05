@@ -1,0 +1,17 @@
+<Project>
+  <!--
+    Add the engine's shared shader include directory to every C++ project's include path, so that
+    editor tooling (Visual Assist, IntelliSense) can resolve #include "Common.hlsli" in .hlsl files.
+    The shader compiler gets this directory separately (via its include option in LunaShaderCfg.targets and
+    Engine.vcxproj); the directory only holds .hlsli files, so it has no effect on C++ compilation.
+
+    This lives in Directory.Build.targets rather than Directory.Build.props because the projects set
+    AdditionalIncludeDirectories without inheriting %(AdditionalIncludeDirectories), which would
+    overwrite anything defined earlier.
+  -->
+  <ItemDefinitionGroup Condition="'$(MSBuildProjectExtension)' == '.vcxproj'">
+    <ClCompile>
+      <AdditionalIncludeDirectories>%(AdditionalIncludeDirectories);$(MSBuildThisFileDirectory)Engine\Graphics\Shaders\Common</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>
