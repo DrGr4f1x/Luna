@@ -88,8 +88,11 @@ public:
 
 	ColorBufferPtr CreateColorBufferFromSwapChainImage(CVkImage* swapChainImage, uint32_t width, uint32_t height, Format format, uint32_t imageIndex);
 
-	wil::com_ptr<CVkBuffer> CreateDescriptorHeapBuffer(DescriptorHeapType type, uint32_t numImages, uint32_t numBuffers);
+	wil::com_ptr<CVkBuffer> CreateDescriptorHeapBuffer(DescriptorHeapType type, size_t sizeInBytes);
 	wil::com_ptr<CVkBuffer> CreateDescriptorBuffer(DescriptorHeapType type, size_t sizeInBytes);
+
+	// Small descriptor buffer bound to otherwise-empty descriptor buffer binding slots (descriptor buffer path only)
+	VkBuffer GetPlaceholderDescriptorBuffer(DescriptorHeapType type);
 
 	VkDevice GetVulkanDevice() const { return m_device->Get(); }
 
@@ -109,7 +112,7 @@ protected:
 
 	DescriptorSetLayoutPtr CreateDescriptorSetLayout(const RootParameter& rootParameter);
 
-	DescriptorSetLayoutPtr GetOrCreateEmptyDescriptorSetLayout();
+	DescriptorSetLayoutPtr GetOrCreatePlaceholderDescriptorSetLayout();
 
 	TexturePtr CreateTextureSimple(TextureDimension dimension, const TextureDesc& textureDesc);
 
@@ -145,9 +148,13 @@ protected:
 	std::mutex m_samplerMutex;
 	std::unordered_map<size_t, wil::com_ptr<CVkSampler>> m_samplerMap;
 
-	// Empty descriptor set layout, for gaps in pipeline layouts
-	std::mutex m_emptyDescriptorSetLayoutMutex;
-	DescriptorSetLayoutPtr m_emptyDescriptorSetLayout;
+	// Placeholder descriptor set layout, for gaps in pipeline layouts
+	std::mutex m_placeholderDescriptorSetLayoutMutex;
+	DescriptorSetLayoutPtr m_placeholderDescriptorSetLayout;
+
+	// Placeholder descriptor buffers (resource, sampler)
+	std::mutex m_placeholderDescriptorBufferMutex;
+	std::array<wil::com_ptr<CVkBuffer>, 2> m_placeholderDescriptorBuffers;
 };
 
 

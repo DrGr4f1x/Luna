@@ -59,6 +59,8 @@ struct BufferBarrier
 
 class CommandContextVK final : public ICommandContext
 {
+	friend class DynamicDescriptorHeap;
+
 public:
 	CommandContextVK(CVkDevice* device, CommandListType type);
 	~CommandContextVK() = default;
@@ -190,11 +192,17 @@ public:
 	void DispatchIndirect(const IGpuBuffer* argumentBuffer, uint64_t argumentBufferOffset) override;
 
 	// Platform-specific methods
-	void SetDescriptorBuffer(DescriptorHeapType bufferType, VkBuffer descriptorBuffer);
+
+	// Descriptor buffers.  Binding slots 0 and 1 hold the application's resource and sampler descriptor
+	// buffers (BindDescriptorHeap).  When the device has enough descriptor buffer bindings, slots 2 and 3
+	// hold the dynamic descriptor buffers, so they don't displace the application's buffers.
 	void SetDescriptorBuffers(std::span<DescriptorHeapType> bufferTypes, std::span<VkBuffer> buffers);
+	void SetDynamicDescriptorBuffer(uint32_t slot, VkBuffer descriptorBuffer);
+	static uint32_t GetDynamicDescriptorBufferSlot(DescriptorHeapType bufferType);
 
 	void SetDescriptorHeap(DescriptorHeapType heapType, VkBindHeapInfoEXT bindInfo);
 	void SetDescriptorHeaps(std::span<DescriptorHeapType> heapTypes, std::span<VkBindHeapInfoEXT> bindInfos);
+	bool IsDescriptorHeapBound(const IDescriptorHeapVK* descriptorHeap) const;
 
 	VkCommandBuffer GetCommandBuffer() const noexcept { return m_commandBuffer; }
 
@@ -207,9 +215,10 @@ private:
 	void SetDescriptors_Internal(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet);
 
 	void BindDescriptorBuffers();
-	void BindDescriptorHeaps();
+	void BindDescriptorHeaps(bool bindResourceHeap = true, bool bindSamplerHeap = true);
 
 	void UpdateAndBindDynamicDescriptors(bool graphicsPipe);
+	void SetDynamicDescriptor(CommandListType type, uint32_t rootIndex, DescriptorRegisterType registerType, uint32_t shaderRegister, const IDescriptor* descriptor);
 
 	void SetRenderingArea(uint32_t width, uint32_t height);
 	void SetRenderingArea(const ColorBuffer& colorBuffer);
@@ -218,9 +227,10 @@ private:
 	void ResetRenderTargets();
 
 	void ParseRootSignature(CommandListType type);
-	void MarkDescriptorsDirty(CommandListType type);
-	bool HasDirtyDescriptors(CommandListType type);
-	void ClearDirtyDescriptors(CommandListType type);
+	bool IsRootSignatureParsed(CommandListType type) const noexcept
+	{
+		return (type == CommandListType::Graphics) ? m_isGraphicsRootSignatureParsed : m_isComputeRootSignatureParsed;
+	}
 
 	void SetPushData(uint32_t offset, const void* data, size_t size);
 	void CommitPushData();
@@ -257,8 +267,12 @@ private:
 	wil::com_ptr<CVkDevice> m_device;
 	CommandListType m_commandListType;
 
+	// Dynamic descriptors (descriptor buffer path)
 	DynamicDescriptorBuffer m_dynamicResourceDescriptorBuffer;
 	DynamicDescriptorBuffer m_dynamicSamplerDescriptorBuffer;
+
+	// Dynamic descriptors (descriptor heap path)
+	DynamicDescriptorHeap m_dynamicDescriptorHeap;
 
 	VkCommandBuffer m_commandBuffer{ VK_NULL_HANDLE };
 
@@ -291,8 +305,9 @@ private:
 	VkPrimitiveTopology m_primitiveTopology{ VK_PRIMITIVE_TOPOLOGY_MAX_ENUM };
 	bool m_isRayTracingPipelineBound{ false };
 
-	// Descriptor buffers
-	VkBuffer m_currentDescriptorBuffers[2];
+	// Descriptor buffers, by binding slot (see SetDescriptorBuffers)
+	static constexpr uint32_t MaxDescriptorBufferSlots{ 4 };
+	VkBuffer m_currentDescriptorBuffers[MaxDescriptorBufferSlots];
 
 	// Descriptor heaps
 	bool m_useDescriptorHeaps{ false };
@@ -313,8 +328,6 @@ private:
 	const IRootSignature* m_computeRootSignature{ nullptr };
 	bool m_isComputeRootSignatureParsed{ false };
 	bool m_isGraphicsRootSignatureParsed{ false };
-	bool m_hasDirtyGraphicsDescriptors{ false };
-	bool m_hasDirtyComputeDescriptors{ false };
 
 	LinearAllocator m_cpuLinearAllocator;
 };

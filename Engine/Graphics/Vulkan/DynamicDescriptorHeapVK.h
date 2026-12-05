@@ -13,19 +13,7 @@
 #include "Graphics\Vulkan\VulkanCommon.h"
 #include "Graphics\RootSignature.h"
 #include "Graphics\Vulkan\DescriptorAllocationVK.h"
-
-
-namespace Luna
-{
-
-class IColorBuffer;
-class IDepthBuffer;
-class IGpuBuffer;
-class ISampler;
-class ITexture;
-struct RootParameter;
-
-} // namespace Luna
+#include "Graphics\Vulkan\DescriptorHeapVK.h"
 
 
 namespace Luna::VK
@@ -39,6 +27,11 @@ class DescriptorSetLayout;
 class HeapRootSignature;
 
 
+// Dynamic descriptors for the descriptor buffer (VK_EXT_descriptor_buffer) path.
+//
+// Descriptors are staged in a CPU-side copy of each descriptor set (one per table root parameter).
+// Before a draw/dispatch, dirty sets are copied into a transient descriptor buffer and bound with
+// vkCmdSetDescriptorBufferOffsetsEXT.  Transient buffers are recycled once the GPU is done with them.
 class DynamicDescriptorBuffer
 {
 public:
@@ -51,36 +44,38 @@ public:
 
 	void ParseRootSignature(const BufferRootSignature& rootSignature, bool graphicsPipe);
 
+	// Stage a descriptor.  binding is the Vulkan binding index, i.e. the shader register plus the register shift.
+	void SetDescriptor(bool graphicsPipe, uint32_t rootIndex, uint32_t binding, uint32_t arrayIndex, const Descriptor* descriptor);
+
+	bool HasDirtyDescriptors(bool graphicsPipe) const;
 	void UpdateAndBindDescriptorSets(VkCommandBuffer commandBuffer, bool graphicsPipe);
 
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, uint32_t arrayIndex, const IColorBuffer* colorBuffer);
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, uint32_t arrayIndex, const IDepthBuffer* depthBuffer, bool depthSrv);
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, uint32_t arrayIndex, const IGpuBuffer* gpuBuffer);
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, uint32_t arrayIndex, const ITexture* texture);
+	// Mark every set that has descriptors as dirty, so it's copied and bound again before the next draw/dispatch.
+	// Needed when the bound descriptor buffers or the command buffer change underneath us.
+	void UnbindAllValid();
 
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, uint32_t arrayIndex, const IColorBuffer* colorBuffer);
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, uint32_t arrayIndex, const IDepthBuffer* depthBuffer);
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, uint32_t arrayIndex, const IGpuBuffer* gpuBuffer);
-
-	void SetCBV(CommandListType type, uint32_t rootIndex, uint32_t cbvRegister, uint32_t arrayIndex, const IGpuBuffer* gpuBuffer);
-
-	void SetSampler(CommandListType type, uint32_t rootIndex, uint32_t samplerRegister, uint32_t arrayIndex, const ISampler* sampler);
+	// Descriptor buffer binding index used by this dynamic buffer
+	uint32_t GetBindingSlot() const noexcept { return m_bindingSlot; }
 
 private:
-	// Static methods
-	static CVkBuffer* RequestDescriptorBuffer(DescriptorHeapType bufferType);
-	static void DiscardDescriptorBuffers(DescriptorHeapType bufferType, uint64_t fenceValueForReset, const std::vector<CVkBuffer*>& usedBuffers);
-
-	bool HasSpace(size_t neededSpace)
+	struct PooledBuffer
 	{
-		return (m_currentBufferPtr != nullptr && m_currentOffset + neededSpace <= m_freeSpace);
+		wil::com_ptr<CVkBuffer> buffer;
+		std::byte* mappedMemory{ nullptr };
+	};
+
+	// Static methods
+	static PooledBuffer* RequestDescriptorBuffer(DescriptorHeapType bufferType);
+	static void DiscardDescriptorBuffers(DescriptorHeapType bufferType, uint64_t fenceValueForReset, const std::vector<PooledBuffer*>& usedBuffers);
+	static size_t GetBufferSize(DescriptorHeapType bufferType);
+
+	bool HasSpace(size_t neededSpace) const noexcept
+	{
+		return (m_currentBuffer != nullptr && m_currentOffset + neededSpace <= m_bufferSize);
 	}
 
 	void RetireCurrentBuffer();
 	void RetireUsedBuffers(uint64_t fenceValue);
-
-	DescriptorAllocation Allocate(size_t sizeInBytes);
-	static size_t GetBufferSize(DescriptorHeapType bufferType);
 
 private:
 	// Static members
@@ -88,36 +83,35 @@ private:
 	static const size_t sm_numSamplerDescriptors = (1 << 10);
 	static const size_t sm_numCachedDescriptors = 32 * MaxRootParameters;
 	static std::mutex sm_mutex;
-	static std::vector<wil::com_ptr<CVkBuffer>> sm_descriptorBufferPool[2];
-	static std::queue<std::pair<uint64_t, CVkBuffer*>> sm_retiredDescriptorBuffers[2];
-	static std::queue<CVkBuffer*> sm_availableDescriptorBuffers[2];
+	static std::vector<std::unique_ptr<PooledBuffer>> sm_descriptorBufferPool[2];
+	static std::queue<std::pair<uint64_t, PooledBuffer*>> sm_retiredDescriptorBuffers[2];
+	static std::queue<PooledBuffer*> sm_availableDescriptorBuffers[2];
 
 	// Non-static members
 	CommandContextVK& m_owningContext;
-	CVkBuffer* m_currentBufferPtr{ nullptr };
 	const DescriptorHeapType m_bufferType;
+	uint32_t m_bindingSlot{ 0 };
 
-	std::byte* m_bufferStart{ nullptr };
+	PooledBuffer* m_currentBuffer{ nullptr };
 	size_t m_currentOffset{ 0 };
-	size_t m_freeSpace{ 0 };
+	size_t m_bufferSize{ 0 };
 	size_t m_offsetAlignment{ 0 };
-	size_t m_rootSignatureSize{ 0 };
 
-	std::vector<CVkBuffer*> m_retiredBuffers;
+	std::vector<PooledBuffer*> m_retiredBuffers;
 
 	struct DescriptorCache
 	{
-		// Pointers to mapped memory for writing descriptors with vkGetDescriptorEXT
+		// Pointers to the cached descriptor memory for each table
 		std::array<DescriptorAllocation, MaxRootParameters> tableAllocations;
 
-		// Data dirty flags
-		std::array<bool, MaxRootParameters> hasActiveData;
-		std::array<bool, MaxRootParameters> hasDirtyData;
+		// Data flags
+		std::array<bool, MaxRootParameters> hasActiveData;	// At least one descriptor has been set
+		std::array<bool, MaxRootParameters> hasDirtyData;	// Needs to be copied and bound
 
 		// Table sizes
 		std::array<size_t, MaxRootParameters> tableSizes;
 
-		// Table offsets in the target descriptor buffer 
+		// Table offsets in the current descriptor buffer
 		std::array<size_t, MaxRootParameters> bindingOffsets;
 
 		// Remap table
@@ -133,62 +127,115 @@ private:
 		size_t currentOffset{ 0 };	// Current offset into descriptorMemory buffer
 		size_t freeSpace{ 0 };		// Remaining free space (allocatedSize - currentOffset)
 
-		// Total required size
-		size_t totalSize{ 0 };		// Sum of tableSize, i.e. the total required bytes for all descriptors
-									// for the current root signature (pipelineLayout)
-
 		VkPipelineLayout pipelineLayout{ VK_NULL_HANDLE };
 
-		void SetDescriptor(uint32_t rootIndex, uint32_t descriptorRegister, uint32_t arrayIndex, const Descriptor* descriptor);
+		void SetDescriptor(uint32_t rootIndex, uint32_t binding, uint32_t arrayIndex, const Descriptor* descriptor);
 
 		void Allocate(uint32_t rootIndex, size_t requiredSize, size_t offsetAlignment);
 
 		void Clear();
 
-		// Gets the size required by all the dirty tables
-		size_t GetDirtySize() const;
+		// Total size of the tables that have descriptors (dirtyOnly: only those that are also dirty)
+		size_t GetRequiredSize(bool dirtyOnly) const;
+		bool HasDirtyData() const;
+		void MarkActiveTablesDirty();
 	};
 
 	DescriptorCache m_graphicsCache;
 	DescriptorCache m_computeCache;
 
 private:
-	void CopyDescriptors(DescriptorCache& descriptorCache, bool copyDirtyDescriptorsOnly);
-	void BindDescriptorSetOffsets(VkCommandBuffer commandBuffer, DescriptorCache& descriptorCache, bool bindDirtyDescriptorSetsOnly, bool graphicsPipe);
+	void CopyDescriptors(DescriptorCache& descriptorCache);
+	void BindDescriptorSetOffsets(VkCommandBuffer commandBuffer, DescriptorCache& descriptorCache, bool graphicsPipe);
 };
 
 
-#if 0
+// Dynamic descriptors for the descriptor heap (VK_EXT_descriptor_heap) path.  Port of the DX12
+// DynamicDescriptorHeap.
+//
+// Descriptors are staged per descriptor table range.  Before a draw/dispatch, stale tables are copied
+// into the dynamic region of the root signature's DescriptorHeap, and the push data index of each range
+// is pointed at the copy.  Unlike the DX12 version, the descriptors live in the same heap as the
+// application's static descriptors (each DescriptorHeap reserves a dynamic region, split into pages), so
+// dynamic and static tables can be mixed freely and running out of space never requires a heap switch.
 class DynamicDescriptorHeap
 {
 public:
-	DynamicDescriptorHeap(CommandContextVK& owningContext, DescriptorHeapType bufferType);
+	explicit DynamicDescriptorHeap(CommandContextVK& owningContext);
 
-	void CleanupUsedHeaps(uint64_t fenceValue);
+	void CleanupUsedPages(uint64_t fenceValue);
 
-	void ParseRootSignature(const HeapRootSignature& rootSignature);
+	// Deduce the cache layout needed to support the descriptor tables of the root signature
+	void ParseRootSignature(const HeapRootSignature& rootSignature, bool graphicsPipe);
 
-	void RetireCurrentHeap();
-	void RetireUsedHeaps(uint64_t fenceValue);
+	// Stage a descriptor for the table at rootIndex
+	void SetDescriptor(bool graphicsPipe, uint32_t rootIndex, DescriptorRegisterType registerType, uint32_t shaderRegister, const Descriptor* descriptor);
+
+	// Copy stale tables into the descriptor heap and update their push data indices.  Also makes
+	// sure the heap holding the tables is bound.
+	void CommitStagedTables(bool graphicsPipe);
+
+	// Mark all tables that have descriptors as stale, so they are uploaded again
+	void UnbindAllValid();
 
 private:
-	// Static members
-	static const size_t sm_numImageDescriptors = (1 << 15);
-	static const size_t sm_numBufferDescriptors = (1 << 15);
-	static const size_t sm_numSamplerDescriptors = (1 << 10);
-	static std::mutex sm_mutex;
-	static std::vector<wil::com_ptr<CVkBuffer>> sm_descriptorHeapPool[2];
-	static std::queue<std::pair<uint64_t, CVkBuffer*>> sm_retiredDescriptorHeaps[2];
-	static std::queue<CVkBuffer*> sm_availableDescriptorHeaps[2];
+	struct RangeCache
+	{
+		DescriptorClass descriptorClass{ DescriptorClass::Image };
+		DescriptorRegisterType registerType{ DescriptorRegisterType::SRV };
+		uint32_t startRegister{ 0 };
+		uint32_t numDescriptors{ 0 };
+		uint32_t pushOffset{ 0 };
+		uint32_t firstDescriptor{ 0 };	// Index of the range's first entry in DescriptorCache::descriptors
+		uint32_t numAssigned{ 0 };		// One past the highest descriptor that has been set
+	};
 
-	// Non-static members
+	struct TableCache
+	{
+		uint32_t firstRange{ 0 };
+		uint32_t numRanges{ 0 };
+	};
+
+	struct DescriptorCache
+	{
+		DescriptorHeap* heap{ nullptr };
+		uint32_t tableBitmap{ 0 };		// Table root parameters
+		uint32_t validBitmap{ 0 };		// Tables with at least one descriptor set
+		uint32_t staleBitmap{ 0 };		// Tables that must be uploaded before the next draw/dispatch
+		std::array<TableCache, MaxRootParameters> tables;
+		std::vector<RangeCache> ranges;
+		std::vector<const Descriptor*> descriptors;
+
+		void Clear();
+	};
+
+	struct PageState
+	{
+		DynamicDescriptorPage page;
+		uint32_t numUsed{ 0 };
+	};
+
+	struct RetiredPages
+	{
+		DescriptorHeap* heap{ nullptr };
+		std::array<std::vector<uint32_t>, 3> pageIndices;	// Indexed by DescriptorClass
+	};
+
+	bool Allocate(DescriptorClass descriptorClass, uint32_t count, uint32_t& heapIndex, std::byte*& mem);
+	void RetireCurrentPages();
+	void RetirePage(DescriptorClass descriptorClass, uint32_t pageIndex);
+
+private:
 	CommandContextVK& m_owningContext;
-	CVkBuffer* m_currentHeapPtr{ nullptr };
-	const DescriptorHeapType m_heapType;
 
-	std::vector<CVkBuffer*> m_retiredHeaps;
+	// Heap that holds this context's current pages
+	DescriptorHeap* m_currentHeap{ nullptr };
+	std::array<PageState, 3> m_currentPages;
+	std::array<size_t, 3> m_descriptorSizes{};
+	std::vector<RetiredPages> m_retiredPages;
+
+	DescriptorCache m_graphicsCache;
+	DescriptorCache m_computeCache;
 };
-#endif
-
 
 } // namespace Luna::VK

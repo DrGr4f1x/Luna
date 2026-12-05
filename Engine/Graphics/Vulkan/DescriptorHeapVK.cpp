@@ -12,6 +12,7 @@
 
 #include "DescriptorHeapVK.h"
 
+#include "DeviceManagerVK.h"
 #include "DeviceVK.h"
 
 using namespace std;
@@ -104,6 +105,89 @@ VkBindHeapInfoEXT DescriptorHeap::GetBindInfo(DescriptorHeapType heapType) const
 	return (heapType == DescriptorHeapType::Resource) ?
 		m_resourceState.bindInfo :
 		m_samplerState.bindInfo;
+}
+
+
+DynamicDescriptorPage DescriptorHeap::RequestDynamicPage(DescriptorClass descriptorClass)
+{
+	DynamicPagePool& pool = m_dynamicPagePools[(uint32_t)descriptorClass];
+	assert(pool.numPages > 0);
+
+	auto deviceManager = GetVulkanDeviceManager();
+
+	unique_lock<mutex> lock(m_dynamicPageMutex);
+
+	while (pool.availablePages.empty())
+	{
+		// Recycle pages the GPU is done with
+		while (!pool.retiredPages.empty() && deviceManager->IsFenceComplete(pool.retiredPages.front().first))
+		{
+			pool.availablePages.push(pool.retiredPages.front().second);
+			pool.retiredPages.pop();
+		}
+
+		if (!pool.availablePages.empty())
+		{
+			break;
+		}
+
+		// Every page is either in flight on the GPU, or held by a context that is still recording.
+		// Wait for the oldest in-flight page.  If there isn't one, the dynamic region is too small
+		// for the number of simultaneously recording contexts.
+		if (pool.retiredPages.empty())
+		{
+			LogFatal(LogVulkan) << "Out of dynamic descriptor pages; all pages are held by recording command contexts" << endl;
+			return DynamicDescriptorPage{};
+		}
+
+		const uint64_t fenceValue = pool.retiredPages.front().first;
+		lock.unlock();
+		LogWarning(LogVulkan) << "Out of dynamic descriptor pages, waiting for the GPU" << endl;
+		deviceManager->WaitForFence(fenceValue);
+		lock.lock();
+	}
+
+	const uint32_t pageIndex = pool.availablePages.front();
+	pool.availablePages.pop();
+
+	const uint32_t pageOffset = pageIndex * pool.pageSize;
+
+	return DynamicDescriptorPage{
+		.pageIndex		= pageIndex,
+		.firstIndex		= pool.firstIndex + pageOffset,
+		.numDescriptors	= pool.pageSize,
+		.mem			= pool.mem + pageOffset * pool.descriptorSize
+	};
+}
+
+
+void DescriptorHeap::DiscardDynamicPages(DescriptorClass descriptorClass, uint64_t fenceValue, const vector<uint32_t>& pageIndices)
+{
+	DynamicPagePool& pool = m_dynamicPagePools[(uint32_t)descriptorClass];
+
+	lock_guard<mutex> lock(m_dynamicPageMutex);
+
+	for (const uint32_t pageIndex : pageIndices)
+	{
+		pool.retiredPages.push(make_pair(fenceValue, pageIndex));
+	}
+}
+
+
+void DescriptorHeap::InitDynamicPagePool(DescriptorClass descriptorClass, uint32_t firstIndex, uint32_t pageSize, uint32_t numPages, size_t descriptorSize, std::byte* mem)
+{
+	DynamicPagePool& pool = m_dynamicPagePools[(uint32_t)descriptorClass];
+
+	pool.firstIndex = firstIndex;
+	pool.pageSize = pageSize;
+	pool.numPages = numPages;
+	pool.descriptorSize = descriptorSize;
+	pool.mem = mem;
+
+	for (uint32_t i = 0; i < numPages; ++i)
+	{
+		pool.availablePages.push(i);
+	}
 }
 
 

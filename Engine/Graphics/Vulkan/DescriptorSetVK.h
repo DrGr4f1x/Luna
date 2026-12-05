@@ -62,6 +62,7 @@ public:
 	void SetSampler(uint32_t samplerRegister, SamplerPtr sampler) override;
 
 	size_t GetDescriptorBufferOffset() const;
+	bool IsSamplerSet() const noexcept { return m_rootParameter.IsSamplerTable(); }
 
 protected:
 	void SetSRV_Internal(uint32_t srvRegister, const Descriptor* descriptor);

@@ -524,6 +524,7 @@ public:
 
 	// Descriptor heap
 	void SetDescriptorHeap(DescriptorHeapPtr descriptorHeap) { m_descriptorHeap = descriptorHeap; }
+	const DescriptorHeapPtr& GetDescriptorHeap() const noexcept { return m_descriptorHeap; }
 
 	const RootSignatureDesc& GetDesc() const noexcept { return m_desc; }
 	uint32_t GetNumRootParameters() const noexcept;
