@@ -279,6 +279,9 @@ uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
 {
 	assert(m_commandListType == CommandListType::Graphics || m_commandListType == CommandListType::Compute);
 
+	// A dynamic rendering block can't span command buffers
+	assert(!m_isRendering);
+
 	FlushResourceBarriers();
 
 	// TODO
@@ -289,13 +292,8 @@ uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
 	}
 #endif
 
-#if ENABLE_VULKAN_DEBUG_MARKERS
-	if (m_hasPendingDebugEvent)
-	{
-		EndEvent();
-		m_hasPendingDebugEvent = false;
-	}
-#endif
+	// Close the context's debug event in this command buffer; it's reopened in the new one below
+	EndEvent();
 
 	vkEndCommandBuffer(m_commandBuffer);
 
@@ -306,29 +304,68 @@ uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
 
 	uint64_t fenceValue = queueVK->ExecuteCommandList(m_commandBuffer);
 
+	// The submitted command buffer may still be executing, so it can't be reset and re-recorded.
+	// Hand it back to the pool (it's recycled once fenceValue completes) and start a fresh one.
+	queueVK->DiscardCommandBuffer(fenceValue, m_commandBuffer);
+	m_commandBuffer = VK_NULL_HANDLE;
+
 	if (bWaitForCompletion)
 	{
 		queue->WaitForFence(fenceValue);
 	}
 
-	vkResetCommandBuffer(m_commandBuffer, 0);
+	m_commandBuffer = queueVK->RequestCommandBuffer();
 
+	VkCommandBufferBeginInfo beginInfo{ .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+	vkBeginCommandBuffer(m_commandBuffer, &beginInfo);
+
+	// A new command buffer has no state.  Restore descriptor buffers/heaps, root signature,
+	// pipeline, and topology.  The root signature is re-applied through SetRootSignature so static
+	// samplers are rebound and the root signature is re-parsed.  Root arguments (descriptors,
+	// constants, root views), viewports, and scissors are NOT restored and must be set again.
+	if (m_useDescriptorHeaps)
+	{
+		if (m_currentDescriptorHeapBindings[0].heapRange.address != 0 || m_currentDescriptorHeapBindings[1].heapRange.address != 0)
+		{
+			BindDescriptorHeaps();
+		}
+	}
+	else if (m_currentDescriptorBuffers[0] != VK_NULL_HANDLE || m_currentDescriptorBuffers[1] != VK_NULL_HANDLE)
+	{
+		BindDescriptorBuffers();
+	}
+
+	const IRootSignature* graphicsRootSignature = m_graphicsRootSignature;
+	const IRootSignature* computeRootSignature = m_computeRootSignature;
 	m_graphicsRootSignature = nullptr;
 	m_computeRootSignature = nullptr;
-
-	if (m_commandListType == CommandListType::Graphics)
+	if (graphicsRootSignature)
 	{
-		SetRootSignature(m_commandListType, m_graphicsRootSignature);
-
-		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
-		vkCmdSetPrimitiveTopology(m_commandBuffer, m_primitiveTopology);
+		SetRootSignature(CommandListType::Graphics, graphicsRootSignature);
 	}
-	else
+	else if (computeRootSignature)
 	{
-		SetRootSignature(m_commandListType, m_computeRootSignature);
+		SetRootSignature(CommandListType::Compute, computeRootSignature);
+	}
+
+	if (m_graphicsPipeline != VK_NULL_HANDLE)
+	{
+		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_graphicsPipeline);
+
+	}
+	if (m_computePipeline != VK_NULL_HANDLE)
+	{
+
 
 		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_computePipeline);
 	}
+
+	if (m_primitiveTopology != VK_PRIMITIVE_TOPOLOGY_MAX_ENUM)
+	{
+		vkCmdSetPrimitiveTopology(m_commandBuffer, m_primitiveTopology);
+	}
+
+	BeginEvent(m_id.c_str());
 
 	return fenceValue;
 }
@@ -610,6 +647,13 @@ void CommandContextVK::FlushResourceBarriers()
 		vkBarrier.dstAccessMask = barrier.bUAVBarrier ? VK_ACCESS_2_SHADER_READ_BIT : GetAccessMask(barrier.afterState);
 		vkBarrier.srcStageMask = GetPipelineStage(barrier.beforeState);
 		vkBarrier.dstStageMask = GetPipelineStage(barrier.afterState);
+		if (barrier.beforeState == ResourceState::Undefined)
+		{
+			// The first transition of a swapchain image must chain with the image-acquire semaphore
+			// wait, which BeginFrame places at COLOR_ATTACHMENT_OUTPUT.  An empty srcStageMask would
+			// let the layout transition run before the presentation engine releases the image.
+			vkBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+		}
 		vkBarrier.oldLayout = GetImageLayout(barrier.beforeState);
 		vkBarrier.newLayout = GetImageLayout(barrier.afterState);
 		vkBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;

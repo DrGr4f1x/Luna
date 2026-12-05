@@ -240,7 +240,10 @@ public:
 
 	static void BuildAccelerationStructure(const RayTracingBuildInfoBase* buildInfo);
 
-	// Flusg existing commands to the GPU but keep the context alive
+	// Flush existing commands to the GPU but keep the context alive.  The root signature, pipeline,
+	// primitive topology, render targets, and descriptor heaps carry over; root arguments
+	// (descriptors, constants, root views), viewports, and scissors must be set again afterwards.
+	// Must not be called inside a BeginRendering/EndRendering block.
 	uint64_t Flush(bool bWaitForCompletion = false);
 
 	// Flush existing commands and release the current context

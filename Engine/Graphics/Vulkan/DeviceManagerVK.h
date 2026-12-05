@@ -162,11 +162,16 @@ private:
 	void CreateQueue(QueueType queueType);
 
 	void ResizeSwapChain();
+	bool AcquireNextImage();
 
-	void QueueWaitForSemaphore(QueueType queueType, std::shared_ptr<Semaphore> semaphore, uint64_t value);
+	void QueueWaitForSemaphore(QueueType queueType, std::shared_ptr<Semaphore> semaphore, uint64_t value, VkPipelineStageFlags waitStage);
 	void QueueSignalSemaphore(QueueType queueType, std::shared_ptr<Semaphore>, uint64_t value);
 
 	void ReleaseDeferredResources();
+
+	using QueueFenceValues = std::array<uint64_t, (uint32_t)QueueType::Count>;
+	QueueFenceValues GetDeferredReleaseFenceValues();
+	bool HasOpenContexts(QueueType queueType);
 
 private:
 	DeviceManagerDesc m_desc{};
@@ -217,8 +222,11 @@ private:
 	// Present synchronization
 	std::vector<std::shared_ptr<Semaphore>> m_presentCompleteSemaphores;
 	std::vector<std::shared_ptr<Semaphore>> m_renderCompleteSemaphores;
-	std::vector<wil::com_ptr<CVkFence>> m_presentFences;
-	uint32_t m_presentCompleteSemaphoreIndex{ 0 };
+	// Graphics timeline value that completes each in-flight frame (indexed by m_activeFrame)
+	std::vector<uint64_t> m_frameFenceValues;
+	// Graphics timeline value of the last frame that rendered to each swapchain image (indexed by m_swapChainIndex)
+	std::vector<uint64_t> m_imageFenceValues;
+	bool m_swapChainNeedsRecreation{ false };
 	uint64_t m_frameNumber{ 0 };
 	uint32_t m_activeFrame{ 0 };
 
@@ -231,7 +239,7 @@ private:
 	std::mutex m_deferredReleaseMutex;
 	struct DeferredReleaseResource
 	{
-		uint64_t fenceValue;
+		QueueFenceValues fenceValues;
 		wil::com_ptr<CVkImage> image;
 		wil::com_ptr<CVkBuffer> buffer;
 	};

@@ -48,6 +48,7 @@ struct DeviceManagerDesc
 	bool enableVSync{ false };
 
 	uint32_t numSwapChainBuffers{ 3 };
+	uint32_t maxFramesInFlight{ 2 };
 	Format swapChainFormat{ Format::SRGBA8_UNorm };
 	Format depthBufferFormat{ Format::D32S8 };
 	uint32_t swapChainSampleCount{ 1 };
@@ -76,6 +77,7 @@ struct DeviceManagerDesc
 	constexpr DeviceManagerDesc& SetRefreshRate(uint32_t value) noexcept { refreshRate = value; return *this; }
 	constexpr DeviceManagerDesc& SetEnableVSync(bool value) noexcept { enableVSync = value; return *this; }
 	constexpr DeviceManagerDesc& SetNumSwapChainBuffers(uint32_t value) noexcept { numSwapChainBuffers = value; return *this; }
+	constexpr DeviceManagerDesc& SetMaxFramesInFlight(uint32_t value) noexcept { maxFramesInFlight = value; return *this; }
 	constexpr DeviceManagerDesc& SetSwapChainFormat(Format value) noexcept { swapChainFormat = value; return *this; }
 	constexpr DeviceManagerDesc& SetDepthBufferFormat(Format value) noexcept { depthBufferFormat = value; return *this; }
 	constexpr DeviceManagerDesc& SetSwapChainSampleCount(uint32_t value) noexcept { swapChainSampleCount = value; return *this; }

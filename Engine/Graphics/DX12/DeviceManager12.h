@@ -110,8 +110,6 @@ public:
 	ID3D12Device* GetD3D12Device() { return m_dxDevice.get(); }
 	D3D12MA::Allocator* GetAllocator() { return m_d3d12maAllocator.get(); }
 
-	void BuildAccelerationStructure(const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& buildDesc);
-
 private:
 	void CreateDevice();
 	std::vector<AdapterInfo> EnumerateAdapters();
@@ -126,6 +124,10 @@ private:
 	void ResizeSwapChain();
 	void ReleaseSwapChainBuffers();
 	void ReleaseDeferredResources();
+
+	using QueueFenceValues = std::array<uint64_t, (uint32_t)QueueType::Count>;
+	QueueFenceValues GetDeferredReleaseFenceValues();
+	bool HasOpenContexts(QueueType queueType);
 
 private:
 	DeviceManagerDesc m_desc{};
@@ -163,9 +165,9 @@ private:
 	Format m_swapChainFormat;
 
 	// Presentation synchronization
-	wil::com_ptr<ID3D12Fence> m_fence;
-	uint64_t m_fenceValues[3];
-	Wrappers::Event m_fenceEvent;
+	std::vector<uint64_t> m_fenceValues;	// Graphics queue fence value of the last frame rendered to each back buffer
+	wil::unique_handle m_frameLatencyWaitableObject;
+
 	uint64_t m_frameNumber{ 0 };
 
 	// HDR Support
@@ -192,7 +194,7 @@ private:
 	std::mutex m_deferredReleaseMutex;
 	struct DeferredReleaseResource
 	{
-		uint64_t fenceValue;
+		QueueFenceValues fenceValues;
 		wil::com_ptr<ID3D12Resource> resource;
 		wil::com_ptr<D3D12MA::Allocation> allocation;
 	};

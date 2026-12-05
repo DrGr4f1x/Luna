@@ -113,6 +113,9 @@ DeviceManager::DeviceManager(const DeviceManagerDesc& desc)
 	// Can't use the validation layer if the application is launched through RenderDoc
 	m_desc.enableValidation = m_bIsRenderDocAvailable ? false : desc.enableValidation;
 
+	m_desc.numSwapChainBuffers = std::max(m_desc.numSwapChainBuffers, 2u);
+	m_desc.maxFramesInFlight = std::clamp(m_desc.maxFramesInFlight, 1u, m_desc.numSwapChainBuffers);
+
 	extern Luna::IDeviceManager* g_deviceManager;
 	assert(!g_deviceManager);
 
@@ -141,25 +144,33 @@ DeviceManager::~DeviceManager()
 
 void DeviceManager::BeginFrame()
 { 
-	ScopedEvent event{ "DeviceManager::BeginFrame" };
+	auto graphicsQueue = GetQueue(QueueType::Graphics);
 
-	VkFence waitFence = *m_presentFences[m_activeFrame];
-	vkWaitForFences(*m_vkDevice, 1, &waitFence, VK_TRUE, std::numeric_limits<uint64_t>::max());
-	vkResetFences(*m_vkDevice, 1, &waitFence);
+	// Throttle the CPU to maxFramesInFlight queued frames.  This also guarantees the GPU has
+	// consumed this slot's acquire semaphore, so it's safe to hand it to vkAcquireNextImageKHR.
+	graphicsQueue->WaitForFence(m_frameFenceValues[m_activeFrame]);
 
-	auto presentCompleteSemaphore = m_presentCompleteSemaphores[m_presentCompleteSemaphoreIndex];
-
-	VkSemaphore semaphore = presentCompleteSemaphore->semaphore->Get();
-	if (VK_FAILED(vkAcquireNextImageKHR(*m_vkDevice, *m_vkSwapChain, numeric_limits<uint64_t>::max(), semaphore, VK_NULL_HANDLE, &m_swapChainIndex)))
+	// Finish a swapchain recreation that was deferred while the window was minimized
+	if (m_swapChainNeedsRecreation)
 	{
-		LogFatal(LogVulkan) << "Failed to acquire next swapchain image in BeginFrame.  Error code: " << res << endl;
+		ResizeSwapChain();
+	}
+
+	if (!AcquireNextImage())
+	{
+		LogFatal(LogVulkan) << "Failed to acquire next swapchain image in BeginFrame." << endl;
 		return;
 	}
 
+	// The acquired image may be handed back before the GPU finished the last frame that rendered
+	// to it.  Apps index per-frame resources with GetActiveFrame() (the swapchain image index), so
+	// make sure that frame is done before they're reused.
+	graphicsQueue->WaitForFence(m_imageFenceValues[m_swapChainIndex]);
 
-	QueueWaitForSemaphore(QueueType::Graphics, presentCompleteSemaphore, 0);
-
-	m_presentCompleteSemaphoreIndex = (m_presentCompleteSemaphoreIndex + 1) % m_presentCompleteSemaphores.size();
+	// Only color attachment output needs to wait for the presentation engine to release the image,
+	// so work earlier in the frame (shadow maps, compute, ...) isn't held up.  The first barrier on a
+	// swapchain image must include COLOR_ATTACHMENT_OUTPUT in its srcStageMask to chain with this.
+	QueueWaitForSemaphore(QueueType::Graphics, m_presentCompleteSemaphores[m_activeFrame], 0, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT);
 }
 
 
@@ -169,16 +180,18 @@ void DeviceManager::Present()
 
 	auto renderCompleteSemaphore = m_renderCompleteSemaphores[m_swapChainIndex];
 
-	// Kick the render complete semaphore
+	// vkQueuePresentKHR can only wait on binary semaphores, so do one empty submission that
+	// signals the render-complete semaphore (and the queue's timeline).  Semaphore signals cover
+	// every earlier submission on the queue, so no extra wait is needed here.
 	auto graphicsQueue = GetQueue(QueueType::Graphics);
 	Queue* graphicsQueueVK = (Queue*)graphicsQueue;
 	graphicsQueueVK->AddSignalSemaphore(renderCompleteSemaphore, 0);
-	graphicsQueueVK->AddWaitSemaphore(graphicsQueueVK->GetTimelineSemaphore(), graphicsQueue->GetLastSubmittedFenceValue());
-	graphicsQueueVK->ExecuteCommandList(VK_NULL_HANDLE, m_presentFences[m_activeFrame]->Get());
+	const uint64_t frameFenceValue = graphicsQueueVK->ExecuteCommandList(VK_NULL_HANDLE);
+
+	m_frameFenceValues[m_activeFrame] = frameFenceValue;
+	m_imageFenceValues[m_swapChainIndex] = frameFenceValue;
 
 	VkSwapchainKHR swapchain = *m_vkSwapChain;
-
-	m_activeFrame = (m_activeFrame + 1) % m_presentFences.size();
 
 	VkSemaphore vkRenderCompleteSemaphore = renderCompleteSemaphore->semaphore->Get();
 
@@ -189,7 +202,28 @@ void DeviceManager::Present()
 	presentInfo.waitSemaphoreCount = 1;
 	presentInfo.pWaitSemaphores = &vkRenderCompleteSemaphore;
 
-	vkQueuePresentKHR(graphicsQueueVK->GetVkQueue(), &presentInfo);
+	VkResult res = graphicsQueueVK->Present(presentInfo);
+
+	m_activeFrame = (m_activeFrame + 1) % (uint32_t)m_frameFenceValues.size();
+
+	if (res == VK_ERROR_OUT_OF_DATE_KHR || res == VK_SUBOPTIMAL_KHR)
+	{
+		m_swapChainNeedsRecreation = true;
+	}
+	else if (res == VK_ERROR_DEVICE_LOST)
+	{
+		LogFatal(LogVulkan) << "Device lost on vkQueuePresentKHR." << endl;
+		return;
+	}
+	else if (res != VK_SUCCESS)
+	{
+		LogError(LogVulkan) << "vkQueuePresentKHR failed.  Error code: " << res << endl;
+	}
+
+	if (m_swapChainNeedsRecreation)
+	{
+		ResizeSwapChain();
+	}
 
 	ReleaseDeferredResources();
 
@@ -314,42 +348,26 @@ void DeviceManager::CreateDeviceResources()
 	CreateQueue(QueueType::Compute);
 	CreateQueue(QueueType::Copy);
 
-	// Create the semaphores and fences for present
-	const uint32_t numSynchronizationPrimitives = m_desc.numSwapChainBuffers + 1;
-	m_presentCompleteSemaphores.reserve(numSynchronizationPrimitives);
-	m_renderCompleteSemaphores.reserve(numSynchronizationPrimitives);
-	m_presentFences.reserve(numSynchronizationPrimitives);
-	for (uint32_t i = 0; i < numSynchronizationPrimitives; ++i)
+	// Create the per-frame-in-flight acquire semaphores and frame fence values.  The per-image
+	// render-complete semaphores are created with the swapchain, since the driver may give us more
+	// images than we asked for.
+	const uint32_t numFramesInFlight = m_desc.maxFramesInFlight;
+	m_presentCompleteSemaphores.reserve(numFramesInFlight);
+	for (uint32_t i = 0; i < numFramesInFlight; ++i)
 	{
-		// Create present-complete semaphore
-		{
-			auto semaphore = CreateSemaphore(m_vkDevice.get(), VK_SEMAPHORE_TYPE_BINARY, 0);
-			assert(semaphore);
-			m_presentCompleteSemaphores.push_back(semaphore);
-			string semaphoreName = format("Present Complete Semaphore {}", i);
-			semaphore->name = semaphoreName;
-			SetDebugName(*m_vkDevice, semaphore->semaphore->Get(), semaphoreName);
-		}
-
-		// Create render-complete semaphore
-		{
-			auto semaphore = CreateSemaphore(m_vkDevice.get(), VK_SEMAPHORE_TYPE_BINARY, 0);
-			assert(semaphore);
-			m_renderCompleteSemaphores.push_back(semaphore);
-			string semaphoreName = format("Render Complete Semaphore {}", i);
-			semaphore->name = semaphoreName;
-			SetDebugName(*m_vkDevice, semaphore->semaphore->Get(), semaphoreName);
-		}
-
-		// Create fence
-		{
-			auto fence = CreateFence(m_vkDevice.get(), true);
-			assert(fence);
-			m_presentFences.push_back(fence);
-			SetDebugName(*m_vkDevice, fence->Get(), format("Present Fence {}", i));
-		}
+		auto semaphore = CreateSemaphore(m_vkDevice.get(), VK_SEMAPHORE_TYPE_BINARY, 0);
+		assert(semaphore);
+		m_presentCompleteSemaphores.push_back(semaphore);
+		string semaphoreName = format("Present Complete Semaphore {}", i);
+		semaphore->name = semaphoreName;
+		SetDebugName(*m_vkDevice, semaphore->semaphore->Get(), semaphoreName);
 	}
+
+	// Frame fences start out complete
+	m_frameFenceValues.assign(numFramesInFlight, GetQueue(QueueType::Graphics)->GetLastSubmittedFenceValue());
+	m_activeFrame = 0;
 }
+
 
 
 void DeviceManager::CreateWindowSizeDependentResources()
@@ -414,15 +432,37 @@ void DeviceManager::CreateWindowSizeDependentResources()
 
 	m_vkSwapChain = Create<CVkSwapchain>(m_vkDevice.get(), m_vkbSwapchain.swapchain);
 
-	vector<VkImage> images = m_vkbSwapchain.get_images().value();
+	// The surface may dictate a different extent than requested (it must match the window), so
+	// size the swapchain buffers from what was actually created.
+	m_desc.backBufferWidth = m_vkbSwapchain.extent.width;
+	m_desc.backBufferHeight = m_vkbSwapchain.extent.height;
 
-	m_swapChainBuffers.reserve(images.size());
-	for (uint32_t i = 0; i < (uint32_t)images.size(); ++i)
+	vector<VkImage> images = m_vkbSwapchain.get_images().value();
+	const uint32_t numImages = (uint32_t)images.size();
+
+	m_swapChainBuffers.reserve(numImages);
+	for (uint32_t i = 0; i < numImages; ++i)
 	{
 		auto cimage = Create<CVkImage>(m_vkDevice.get(), images[i]);
 		ColorBufferPtr swapChainBuffer = m_device->CreateColorBufferFromSwapChainImage(cimage.get(), m_desc.backBufferWidth, m_desc.backBufferHeight, m_swapChainFormat, i);
 		m_swapChainBuffers.emplace_back(swapChainBuffer);
 	}
+
+	// One render-complete semaphore per swapchain image.  Existing semaphores are kept across
+	// swapchain recreation, since a previous present may still be waiting on them.
+	for (uint32_t i = (uint32_t)m_renderCompleteSemaphores.size(); i < numImages; ++i)
+	{
+		auto semaphore = CreateSemaphore(m_vkDevice.get(), VK_SEMAPHORE_TYPE_BINARY, 0);
+		assert(semaphore);
+		m_renderCompleteSemaphores.push_back(semaphore);
+		string semaphoreName = format("Render Complete Semaphore {}", i);
+		semaphore->name = semaphoreName;
+		SetDebugName(*m_vkDevice, semaphore->semaphore->Get(), semaphoreName);
+	}
+
+	// The GPU is idle whenever the swapchain is (re)created, so every image's fence is complete
+	m_imageFenceValues.assign(numImages, GetQueue(QueueType::Graphics)->GetLastSubmittedFenceValue());
+	m_swapChainNeedsRecreation = false;
 }
 
 
@@ -497,23 +537,19 @@ IDevice* DeviceManager::GetDevice()
 
 void DeviceManager::ReleaseImage(CVkImage* image)
 {
+	DeferredReleaseResource resource{ GetDeferredReleaseFenceValues(), image, nullptr };
+
 	lock_guard lock(m_deferredReleaseMutex);
-
-	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
-
-	DeferredReleaseResource resource{ nextFence, image, nullptr };
-	m_deferredResources.emplace_back(resource);
+	m_deferredResources.emplace_back(std::move(resource));
 }
 
 
 void DeviceManager::ReleaseBuffer(CVkBuffer* buffer)
 {
+	DeferredReleaseResource resource{ GetDeferredReleaseFenceValues(), nullptr, buffer };
+
 	lock_guard lock(m_deferredReleaseMutex);
-
-	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
-
-	DeferredReleaseResource resource{ nextFence, nullptr, buffer };
-	m_deferredResources.emplace_back(resource);
+	m_deferredResources.emplace_back(std::move(resource));
 }
 
 
@@ -1638,12 +1674,41 @@ void DeviceManager::CreateQueue(QueueType queueType)
 		break;
 	}
 
-	m_queues[(uint32_t)queueType] = make_unique<Queue>(m_vkDevice.get(), vkQueue, queueType, queueIndex);
+	// Queue types that fall back to the same VkQueue must share a submit mutex, since Vulkan
+	// requires external synchronization of vkQueueSubmit/vkQueuePresentKHR per VkQueue.
+	shared_ptr<mutex> submitMutex;
+	for (const auto& queue : m_queues)
+	{
+		if (queue && queue->GetVkQueue() == vkQueue)
+		{
+			submitMutex = queue->GetSubmitMutex();
+			break;
+		}
+	}
+
+	if (!submitMutex)
+	{
+		submitMutex = make_shared<mutex>();
+	}
+
+	m_queues[(uint32_t)queueType] = make_unique<Queue>(m_vkDevice.get(), vkQueue, queueType, queueIndex, submitMutex);
 }
 
 
 void DeviceManager::ResizeSwapChain()
 {
+	// A minimized window has a zero-sized surface, and a swapchain can't be created for it.  Keep
+	// the old swapchain and retry in BeginFrame once the window is visible again.
+	VkSurfaceCapabilitiesKHR surfaceCaps{};
+	if (VK_SUCCEEDED(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(m_vkbPhysicalDevice.physical_device, m_vkSurface->Get(), &surfaceCaps)))
+	{
+		if (surfaceCaps.currentExtent.width == 0 || surfaceCaps.currentExtent.height == 0)
+		{
+			m_swapChainNeedsRecreation = true;
+			return;
+		}
+	}
+
 	WaitForGpu();
 
 	m_vkSwapChain.reset();
@@ -1653,9 +1718,46 @@ void DeviceManager::ResizeSwapChain()
 }
 
 
-void DeviceManager::QueueWaitForSemaphore(QueueType queueType, SemaphorePtr semaphore, uint64_t value)
+bool DeviceManager::AcquireNextImage()
 {
-	m_queues[(uint32_t)queueType]->AddWaitSemaphore(semaphore, value);
+	VkSemaphore semaphore = m_presentCompleteSemaphores[m_activeFrame]->semaphore->Get();
+
+	// Retry a couple of times in case the swapchain is out of date (e.g. the window was resized)
+	for (uint32_t attempt = 0; attempt < 3; ++attempt)
+	{
+		VkResult res = vkAcquireNextImageKHR(*m_vkDevice, *m_vkSwapChain, numeric_limits<uint64_t>::max(), semaphore, VK_NULL_HANDLE, &m_swapChainIndex);
+
+		if (res == VK_SUCCESS)
+		{
+			return true;
+		}
+
+		if (res == VK_SUBOPTIMAL_KHR)
+		{
+			// An image was acquired and the semaphore will be signaled, so render this frame
+			// normally and recreate the swapchain after presenting it.
+			m_swapChainNeedsRecreation = true;
+			return true;
+		}
+
+		if (res == VK_ERROR_OUT_OF_DATE_KHR)
+		{
+			// No image was acquired and the semaphore is untouched, so it can be reused.
+			ResizeSwapChain();
+			continue;
+		}
+
+		LogError(LogVulkan) << "vkAcquireNextImageKHR failed.  Error code: " << res << endl;
+		return false;
+	}
+
+	return false;
+}
+
+
+void DeviceManager::QueueWaitForSemaphore(QueueType queueType, SemaphorePtr semaphore, uint64_t value, VkPipelineStageFlags waitStage)
+{
+	m_queues[(uint32_t)queueType]->AddWaitSemaphore(semaphore, value, waitStage);
 }
 
 
@@ -1669,10 +1771,22 @@ void DeviceManager::ReleaseDeferredResources()
 {
 	lock_guard lock(m_deferredReleaseMutex);
 
+	auto IsComplete = [this](const DeferredReleaseResource& deferredResource)
+		{
+			for (uint32_t i = 0; i < (uint32_t)QueueType::Count; ++i)
+			{
+				if (!GetQueue((QueueType)i)->IsFenceComplete(deferredResource.fenceValues[i]))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
 	auto resourceIt = m_deferredResources.begin();
 	while (resourceIt != m_deferredResources.end())
 	{
-		if (GetQueue(QueueType::Graphics)->IsFenceComplete(resourceIt->fenceValue))
+		if (IsComplete(*resourceIt))
 		{
 			resourceIt = m_deferredResources.erase(resourceIt);
 		}
@@ -1681,6 +1795,36 @@ void DeviceManager::ReleaseDeferredResources()
 			++resourceIt;
 		}
 	}
+}
+
+
+DeviceManager::QueueFenceValues DeviceManager::GetDeferredReleaseFenceValues()
+{
+	// A resource being released may still be referenced by work on any queue.  For a queue with
+	// open (unsubmitted) command contexts, that work will be signaled with the next fence value.
+	// For an idle queue, everything that could reference the resource has already been submitted,
+	// so the last submitted value is enough (and, unlike the next value, it will complete even if
+	// the queue is never used again).
+	QueueFenceValues fenceValues{};
+	for (uint32_t i = 0; i < (uint32_t)QueueType::Count; ++i)
+	{
+		const QueueType queueType = (QueueType)i;
+		IQueue* queue = GetQueue(queueType);
+
+		fenceValues[i] = HasOpenContexts(queueType) ? queue->GetNextFenceValue() : queue->GetLastSubmittedFenceValue();
+	}
+
+	return fenceValues;
+}
+
+
+bool DeviceManager::HasOpenContexts(QueueType queueType)
+{
+	lock_guard<mutex> guard{ m_contextAllocationMutex };
+
+	const uint32_t index = (uint32_t)QueueTypeToCommandListType(queueType);
+
+	return m_contextPool[index].size() != m_availableContexts[index].size();
 }
 
 

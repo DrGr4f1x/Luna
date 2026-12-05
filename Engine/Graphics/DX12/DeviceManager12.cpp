@@ -266,9 +266,8 @@ DeviceManager::DeviceManager(const DeviceManagerDesc& desc)
 	m_bIsDeveloperModeEnabled = IsDeveloperModeEnabled();
 	m_bIsRenderDocAvailable = IsRenderDocAvailable();
 
-	m_fenceValues[0] = 0;
-	m_fenceValues[1] = 0;
-	m_fenceValues[2] = 0;
+	m_desc.numSwapChainBuffers = std::max(m_desc.numSwapChainBuffers, 2u);
+	m_desc.maxFramesInFlight = std::clamp(m_desc.maxFramesInFlight, 1u, m_desc.numSwapChainBuffers);
 
 	extern Luna::IDeviceManager* g_deviceManager;
 	assert(!g_deviceManager);
@@ -300,25 +299,18 @@ void DeviceManager::BeginFrame()
 {
 	ScopedEvent event{ "DeviceManager::BeginFrame" };
 
-	// TODO Handle window resize here
-
-	// Schedule a Signal command in the queue.
-	/*const UINT64 currentFenceValue = m_fenceValues[m_backBufferIndex];
-	ThrowIfFailed(GetQueue(QueueType::Graphics).GetCommandQueue()->Signal(m_fence.get(), currentFenceValue));*/
+	// Throttle the CPU to maxFramesInFlight queued frames.  DXGI signals this object when the
+	// swap chain is ready to accept another frame, which also keeps input-to-display latency low.
+	if (m_frameLatencyWaitableObject)
+	{
+		std::ignore = WaitForSingleObjectEx(m_frameLatencyWaitableObject.get(), 1000, TRUE);
+	}
 
 	m_backBufferIndex = m_dxSwapChain->GetCurrentBackBufferIndex();
 	
+	// Make sure the GPU is done with the last frame that rendered to this back buffer.  Apps
+	// index per-frame resources with GetActiveFrame(), which returns the back buffer index.
 	GetQueue(CommandListType::Graphics)->WaitForFence(m_fenceValues[m_backBufferIndex]);
-
-	//// If the next frame is not ready to be rendered yet, wait until it is ready.
-	//if (m_fence->GetCompletedValue() < m_fenceValues[m_backBufferIndex])
-	//{
-	//	ThrowIfFailed(m_fence->SetEventOnCompletion(m_fenceValues[m_backBufferIndex], m_fenceEvent.Get()));
-	//	std::ignore = WaitForSingleObjectEx(m_fenceEvent.Get(), INFINITE, FALSE);
-	//}
-
-	//// Set the fence value for the next frame.
-	//m_fenceValues[m_backBufferIndex] = currentFenceValue + 1;
 }
 
 
@@ -329,15 +321,27 @@ void DeviceManager::Present()
 	const UINT syncInterval = m_desc.enableVSync ? 1 : 0;
 	const UINT presentFlags = (!m_desc.enableVSync && m_bIsTearingSupported) ? DXGI_PRESENT_ALLOW_TEARING : 0;
 
-	m_dxSwapChain->Present(syncInterval, presentFlags);
+	HRESULT hr = m_dxSwapChain->Present(syncInterval, presentFlags);
 
 	m_fenceValues[m_backBufferIndex] = GetQueue(CommandListType::Graphics)->GetLastSubmittedFenceValue();
+
+	if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+	{
+		const HRESULT reason = (hr == DXGI_ERROR_DEVICE_REMOVED) ? m_dxDevice->GetDeviceRemovedReason() : hr;
+
+		// Recovering would require every app resource to be recreated on a new device, which the
+		// engine doesn't support yet, so treat this as fatal rather than continuing on a dead device.
+		LogFatal(LogDirectX) << format("Device lost on Present: Reason code 0x{:08X}", static_cast<uint32_t>(reason)) << endl;
+		return;
+	}
+	else if (FAILED(hr))
+	{
+		LogError(LogDirectX) << format("IDXGISwapChain::Present failed: 0x{:08X}", static_cast<uint32_t>(hr)) << endl;
+	}
 
 	ReleaseDeferredResources();
 
 	++m_frameNumber;
-
-	// TODO Handle device removed
 }
 
 
@@ -468,14 +472,8 @@ void DeviceManager::CreateDeviceResources()
 	Queue* queue12 = (Queue*)GetQueue(QueueType::Graphics);
 	queue12->GetCommandQueue()->GetTimestampFrequency(&m_timestampFrequency);
 
-	// Create a fence for tracking GPU execution progress
-	ThrowIfFailed(m_dxDevice->CreateFence(m_fenceValues[m_backBufferIndex], D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)));
-
-	m_fenceValues[m_backBufferIndex]++;
-
-	m_fence->SetName(L"DeviceResources");
-
-	m_fenceEvent.Attach(CreateEventEx(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE));
+	// Per-back-buffer frame fences start out complete
+	m_fenceValues.assign(m_desc.numSwapChainBuffers, GetQueue(QueueType::Graphics)->GetLastSubmittedFenceValue());
 
 	if (m_desc.enableValidation)
 	{
@@ -504,6 +502,11 @@ void DeviceManager::CreateWindowSizeDependentResources()
 	m_swapChainFormat = RemoveSrgb(m_desc.swapChainFormat);
 	DXGI_FORMAT dxgiFormat = FormatToDxgi(m_swapChainFormat).rtvFormat;
 
+	// ResizeBuffers must be passed the same flags the swap chain was created with
+	const UINT swapChainFlags =
+		DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
+		(m_bIsTearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u);
+
 	if (m_dxSwapChain)
 	{
 		auto hr = m_dxSwapChain->ResizeBuffers(
@@ -511,7 +514,7 @@ void DeviceManager::CreateWindowSizeDependentResources()
 			newBackBufferWidth,
 			newBackBufferHeight,
 			dxgiFormat,
-			(m_bIsTearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u));
+			swapChainFlags);
 
 		if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
 		{
@@ -542,7 +545,7 @@ void DeviceManager::CreateWindowSizeDependentResources()
 			.Scaling		= DXGI_SCALING_STRETCH,
 			.SwapEffect		= DXGI_SWAP_EFFECT_FLIP_DISCARD,
 			.AlphaMode		= DXGI_ALPHA_MODE_IGNORE,
-			.Flags			= m_bIsTearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0u
+			.Flags			= swapChainFlags
 		};
 
 		auto fsSwapChainDesc = DXGI_SWAP_CHAIN_FULLSCREEN_DESC{ 
@@ -564,6 +567,10 @@ void DeviceManager::CreateWindowSizeDependentResources()
 		m_dxSwapChain = swapChain.query<IDXGISwapChain3>();
 		assert(m_dxSwapChain);
 
+		// Limit how many frames can be queued and get the object BeginFrame waits on to enforce it
+		ThrowIfFailed(m_dxSwapChain->SetMaximumFrameLatency(m_desc.maxFramesInFlight));
+		m_frameLatencyWaitableObject.reset(m_dxSwapChain->GetFrameLatencyWaitableObject());
+
 		// This class does not support exclusive full-screen mode and prevents DXGI from responding to the ALT+ENTER shortcut
 		ThrowIfFailed(m_dxgiFactory->MakeWindowAssociation(m_desc.hwnd, DXGI_MWA_NO_ALT_ENTER));
 	}
@@ -579,8 +586,10 @@ void DeviceManager::CreateWindowSizeDependentResources()
 		m_swapChainBuffers.emplace_back(swapChainBuffer);
 	}
 
-	// Reset the index to the current back buffer.
+	// Reset the index to the current back buffer.  The GPU is idle here, so every back buffer's
+	// frame fence is already complete.
 	m_backBufferIndex = m_dxSwapChain->GetCurrentBackBufferIndex();
+	m_fenceValues.assign(backBufferCount, GetQueue(QueueType::Graphics)->GetLastSubmittedFenceValue());
 }
 
 
@@ -641,7 +650,18 @@ void DeviceManager::FreeContext(CommandContext* usedContext)
 	assert(usedContext != nullptr);
 	lock_guard<mutex> lockGuard(m_contextAllocationMutex);
 
-	m_availableContexts[(uint32_t)usedContext->GetType()].push(usedContext);
+	// Must use the same index as AllocateContext (the D3D12 command list type)
+	m_availableContexts[CommandListTypeToDX12(usedContext->GetType())].push(usedContext);
+}
+
+
+bool DeviceManager::HasOpenContexts(QueueType queueType)
+{
+	lock_guard<mutex> lockGuard(m_contextAllocationMutex);
+
+	const D3D12_COMMAND_LIST_TYPE d3d12Type = CommandListTypeToDX12(QueueTypeToCommandListType(queueType));
+
+	return m_contextPool[d3d12Type].size() != m_availableContexts[d3d12Type].size();
 }
 
 
@@ -718,7 +738,7 @@ void DeviceManager::HandleDeviceLost()
 
 	m_dxDevice.reset();
 
-	m_fence.reset();
+	m_frameLatencyWaitableObject.reset();
 	m_dxSwapChain.reset();
 	m_dxgiFactory.reset();
 
@@ -744,29 +764,19 @@ void DeviceManager::HandleDeviceLost()
 
 void DeviceManager::ReleaseResource(ID3D12Resource* resource, D3D12MA::Allocation* allocation)
 {
+	DeferredReleaseResource deferredResource{ GetDeferredReleaseFenceValues(), resource, allocation };
+
 	lock_guard lock(m_deferredReleaseMutex);
-
-	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
-
-	DeferredReleaseResource deferredResource{ nextFence, resource, allocation };
-	m_deferredResources.emplace_back(deferredResource);
+	m_deferredResources.emplace_back(std::move(deferredResource));
 }
 
 
 void DeviceManager::ReleaseAllocation(D3D12MA::Allocation* allocation)
 {
+	DeferredReleaseResource deferredResource{ GetDeferredReleaseFenceValues(), nullptr, allocation };
+
 	lock_guard lock(m_deferredReleaseMutex);
-
-	uint64_t nextFence = GetQueue(QueueType::Graphics)->GetNextFenceValue();
-
-	DeferredReleaseResource deferredResource{ nextFence, nullptr, allocation };
-	m_deferredResources.emplace_back(deferredResource);
-}
-
-
-void DeviceManager::BuildAccelerationStructure(const D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC& buildDesc)
-{
-
+	m_deferredResources.emplace_back(std::move(deferredResource));
 }
 
 
@@ -1218,10 +1228,22 @@ void DeviceManager::ReleaseDeferredResources()
 {
 	lock_guard lock(m_deferredReleaseMutex);
 
+	auto IsComplete = [this](const DeferredReleaseResource& deferredResource)
+		{
+			for (uint32_t i = 0; i < (uint32_t)QueueType::Count; ++i)
+			{
+				if (!GetQueue((QueueType)i)->IsFenceComplete(deferredResource.fenceValues[i]))
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+
 	auto resourceIt = m_deferredResources.begin();
 	while (resourceIt != m_deferredResources.end())
 	{
-		if (GetQueue(QueueType::Graphics)->IsFenceComplete(resourceIt->fenceValue))
+		if (IsComplete(*resourceIt))
 		{
 			resourceIt = m_deferredResources.erase(resourceIt);
 		}
@@ -1230,6 +1252,26 @@ void DeviceManager::ReleaseDeferredResources()
 			++resourceIt;
 		}
 	}
+}
+
+
+DeviceManager::QueueFenceValues DeviceManager::GetDeferredReleaseFenceValues()
+{
+	// A resource being released may still be referenced by work on any queue.  For a queue with
+	// open (unsubmitted) command contexts, that work will be signaled with the next fence value.
+	// For an idle queue, everything that could reference the resource has already been submitted,
+	// so the last submitted value is enough (and, unlike the next value, it will complete even if
+	// the queue is never used again).
+	QueueFenceValues fenceValues{};
+	for (uint32_t i = 0; i < (uint32_t)QueueType::Count; ++i)
+	{
+		const QueueType queueType = (QueueType)i;
+		IQueue* queue = GetQueue(queueType);
+
+		fenceValues[i] = HasOpenContexts(queueType) ? queue->GetNextFenceValue() : queue->GetLastSubmittedFenceValue();
+	}
+
+	return fenceValues;
 }
 
 

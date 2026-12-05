@@ -43,10 +43,9 @@ CommandContext& CommandContext::Begin(const string id)
 
 uint64_t CommandContext::Flush(bool bWaitForCompletion)
 {
-	m_contextImpl->EndEvent();
-	uint64_t fenceValue = m_contextImpl->Finish(bWaitForCompletion);
-
-	return fenceValue;
+	// The backend closes the context's debug event before submitting and reopens it in the
+	// new command list, so the event stays balanced for the eventual Finish().
+	return m_contextImpl->Flush(bWaitForCompletion);
 }
 
 
@@ -98,6 +97,7 @@ ComputeContext& ComputeContext::Begin(const string& id, bool bAsync)
 	ComputeContext& newContext = GetDeviceManager()->AllocateContext(commandListType)->GetComputeContext();
 	newContext.SetId(id);
 	newContext.BeginFrame();
+	newContext.BeginEvent(id.c_str());	// Balances the EndEvent() in Finish()
 
 	// TODO
 #if 0
