@@ -143,7 +143,7 @@ void Queue::WaitForFence(uint64_t fenceValue)
 }
 
 
-uint64_t Queue::UpdateLastCompletedFenceValue(uint64_t fenceValue)
+uint64_t Queue::UpdateLastCompletedFenceValue(uint64_t fenceValue) noexcept
 {
 	uint64_t lastCompleted = m_lastCompletedFenceValue.load(std::memory_order_acquire);
 	while (lastCompleted < fenceValue &&
