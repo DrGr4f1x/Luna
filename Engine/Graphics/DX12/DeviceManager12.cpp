@@ -326,10 +326,10 @@ void DeviceManager::Present()
 {
 	ScopedEvent event{ "DeviceManager::Present" };
 
-	UINT vsync = m_bIsTearingSupported ? 0 : (m_desc.enableVSync ? 1 : 0);
-	UINT presentFlags = m_bIsTearingSupported ? DXGI_PRESENT_ALLOW_TEARING : 0;
+	const UINT syncInterval = m_desc.enableVSync ? 1 : 0;
+	const UINT presentFlags = (!m_desc.enableVSync && m_bIsTearingSupported) ? DXGI_PRESENT_ALLOW_TEARING : 0;
 
-	m_dxSwapChain->Present(vsync, presentFlags);
+	m_dxSwapChain->Present(syncInterval, presentFlags);
 
 	m_fenceValues[m_backBufferIndex] = GetQueue(CommandListType::Graphics)->GetLastSubmittedFenceValue();
 
