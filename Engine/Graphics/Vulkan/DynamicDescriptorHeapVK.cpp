@@ -119,17 +119,17 @@ void DynamicDescriptorBuffer::ParseRootSignature(const BufferRootSignature& root
 		const auto& rootParameter = rootSignature.GetRootParameter(i);
 
 		if (rootParameter.parameterType == RootParameterType::Table && isSamplerBuffer == rootParameter.IsSamplerTable())
-			{
-				descriptorCache.descriptorSetLayouts[i] = rootSignature.GetDescriptorSetLayout(i);
+		{
+			descriptorCache.descriptorSetLayouts[i] = rootSignature.GetDescriptorSetLayout(i);
 
-				const size_t descriptorSetLayoutSize = descriptorCache.descriptorSetLayouts[i]->GetDescriptorSetSize();
-				descriptorCache.Allocate(i, descriptorSetLayoutSize, m_offsetAlignment);
+			const size_t descriptorSetLayoutSize = descriptorCache.descriptorSetLayouts[i]->GetDescriptorSetSize();
+			descriptorCache.Allocate(i, descriptorSetLayoutSize, m_offsetAlignment);
 
-				descriptorCache.tableSizes[i] = descriptorSetLayoutSize;
+			descriptorCache.tableSizes[i] = descriptorSetLayoutSize;
 			totalSize += descriptorSetLayoutSize;
 
 			descriptorCache.activeTables[descriptorCache.numActiveTables] = (uint8_t)i;
-				descriptorCache.numActiveTables++;
+			descriptorCache.numActiveTables++;
 		}
 	}
 
@@ -258,8 +258,8 @@ void DynamicDescriptorBuffer::RetireUsedBuffers(uint64_t fenceValue)
 {
 	if (!m_retiredBuffers.empty())
 	{
-	DiscardDescriptorBuffers(m_bufferType, fenceValue, m_retiredBuffers);
-	m_retiredBuffers.clear();
+		DiscardDescriptorBuffers(m_bufferType, fenceValue, m_retiredBuffers);
+		m_retiredBuffers.clear();
 	}
 }
 
@@ -431,21 +431,21 @@ void DynamicDescriptorBuffer::BindDescriptorSetOffsets(VkCommandBuffer commandBu
 		if (descriptorCache.hasDirtyData[rootIndex])
 		{
 			if (setCount > 0 && rootIndex != firstSet + setCount)
-		{
+			{
 				flush();
 			}
 
 			if (setCount == 0)
 			{
 				firstSet = rootIndex;
-		}
+			}
 
 			bufferIndices[setCount] = m_bindingSlot;
 			offsets[setCount] = descriptorCache.bindingOffsets[rootIndex];
 			++setCount;
 
-		descriptorCache.hasDirtyData[rootIndex] = false;
-	}
+			descriptorCache.hasDirtyData[rootIndex] = false;
+		}
 	}
 
 	flush();

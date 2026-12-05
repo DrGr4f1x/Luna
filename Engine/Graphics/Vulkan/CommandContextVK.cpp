@@ -2018,12 +2018,12 @@ void CommandContextVK::BindDescriptorBuffers()
 	// one in use, filling empty slots below it with a placeholder buffer of the right usage.
 	uint32_t numSlots = 0;
 	for (uint32_t slot = 0; slot < MaxDescriptorBufferSlots; ++slot)
-		{
+	{
 		if (m_currentDescriptorBuffers[slot] != VK_NULL_HANDLE)
-			{
+		{
 			numSlots = slot + 1;
-			}
 		}
+	}
 
 	if (numSlots == 0)
 	{
@@ -2040,9 +2040,9 @@ void CommandContextVK::BindDescriptorBuffers()
 
 		VkBuffer buffer = m_currentDescriptorBuffers[slot];
 		if (buffer == VK_NULL_HANDLE)
-	{
+		{
 			buffer = device->GetPlaceholderDescriptorBuffer(type);
-	}
+		}
 
 		bindingInfos[slot] = VkDescriptorBufferBindingInfoEXT{
 			.sType		= VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT,
@@ -2062,12 +2062,12 @@ void CommandContextVK::BindDescriptorHeaps(bool bindResourceHeap, bool bindSampl
 {
 	if (bindResourceHeap && m_currentDescriptorHeapBindings[0].heapRange.address != 0)
 	{
-	vkCmdBindResourceHeapEXT(m_commandBuffer, &m_currentDescriptorHeapBindings[0]);
+		vkCmdBindResourceHeapEXT(m_commandBuffer, &m_currentDescriptorHeapBindings[0]);
 	}
 
 	if (bindSamplerHeap && m_currentDescriptorHeapBindings[1].heapRange.address != 0)
 	{
-	vkCmdBindSamplerHeapEXT(m_commandBuffer, &m_currentDescriptorHeapBindings[1]);
+		vkCmdBindSamplerHeapEXT(m_commandBuffer, &m_currentDescriptorHeapBindings[1]);
 	}
 }
 
@@ -2080,7 +2080,7 @@ void CommandContextVK::UpdateAndBindDynamicDescriptors(bool graphicsPipe)
 	}
 	else
 	{
-	m_dynamicResourceDescriptorBuffer.UpdateAndBindDescriptorSets(m_commandBuffer, graphicsPipe);
+		m_dynamicResourceDescriptorBuffer.UpdateAndBindDescriptorSets(m_commandBuffer, graphicsPipe);
 		m_dynamicSamplerDescriptorBuffer.UpdateAndBindDescriptorSets(m_commandBuffer, graphicsPipe);
 	}
 }
@@ -2285,10 +2285,10 @@ void CommandContextVK::PreDraw()
 
 	// Dynamic descriptors are only committed if they were staged for the current root signature
 	if (IsRootSignatureParsed(CommandListType::Graphics))
-		{
-			const bool graphicsPipe = true;
-			UpdateAndBindDynamicDescriptors(graphicsPipe);
-		}
+	{
+		const bool graphicsPipe = true;
+		UpdateAndBindDynamicDescriptors(graphicsPipe);
+	}
 
 	if (m_useDescriptorHeaps)
 	{
@@ -2303,10 +2303,10 @@ void CommandContextVK::PreDispatch()
 
 	// Dynamic descriptors are only committed if they were staged for the current root signature
 	if (IsRootSignatureParsed(CommandListType::Compute))
-		{
-			const bool graphicsPipe = false;
-			UpdateAndBindDynamicDescriptors(graphicsPipe);
-		}
+	{
+		const bool graphicsPipe = false;
+		UpdateAndBindDynamicDescriptors(graphicsPipe);
+	}
 
 	if (m_useDescriptorHeaps)
 	{
