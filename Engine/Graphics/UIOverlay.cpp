@@ -58,13 +58,13 @@ void UIOverlay::CreateDeviceDependentResources()
 	LogNotice(LogUI) << "Starting up UI overlay" << std::endl;
 
 	InitImGui();
+	InitDescriptorHeap();
 	InitRootSignature();
 	InitFontTex();
 
 	// Create constant buffer
 	m_vsConstantBuffer = CreateConstantBuffer("UIOverlay Constant Buffer", 1, sizeof(VSConstants));
 
-	InitDescriptorHeap();
 	InitResourceSet();
 }
 
@@ -305,7 +305,7 @@ void UIOverlay::InitRootSignature()
 		}
 	};
 
-	m_rootSignature = m_application->CreateRootSignature(rootSignatureDesc);
+	m_rootSignature = m_application->CreateRootSignature(m_descriptorHeap, rootSignatureDesc);
 }
 
 
@@ -401,6 +401,10 @@ void UIOverlay::InitDescriptorHeap()
 
 void UIOverlay::InitResourceSet()
 {
+	// Make sure we have a descriptor heap at this point, either by calling
+	// SetDescriptorHeap(...) or InitDescriptorHeap() first.
+	assert(m_descriptorHeap);
+
 	m_rootSignature->SetDescriptorHeap(m_descriptorHeap);
 	m_resources.Initialize(m_rootSignature);
 	m_resources.SetCBV(0, 0, m_vsConstantBuffer);
