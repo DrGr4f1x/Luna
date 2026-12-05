@@ -40,10 +40,12 @@ public:
 	void StallForFence(uint64_t fenceValue) override;
 	void StallForProducer(const IQueue* queue) override;
 	void WaitForFence(uint64_t fenceValue) override;
-	uint64_t GetNextFenceValue() const noexcept override { return m_nextFenceValue; }
-	uint64_t GetLastSubmittedFenceValue() const noexcept override { return m_lastSubmittedFenceValue; }
-	uint64_t GetLastCompletedFenceValue() const noexcept override { return m_lastCompletedFenceValue; }
+	uint64_t GetNextFenceValue() const noexcept override { return m_nextFenceValue.load(std::memory_order_acquire); }
+	uint64_t GetLastSubmittedFenceValue() const noexcept override { return m_lastSubmittedFenceValue.load(std::memory_order_acquire); }
+	uint64_t GetLastCompletedFenceValue() const noexcept override { return m_lastCompletedFenceValue.load(std::memory_order_acquire); }
 	
+private:
+	uint64_t UpdateLastCompletedFenceValue(uint64_t venceValue) noexcept;
 
 private:
 	wil::com_ptr<ID3D12CommandQueue> m_dxQueue;
@@ -51,12 +53,11 @@ private:
 
 	CommandAllocatorPool m_allocatorPool;
 	std::mutex m_fenceMutex;
-	std::mutex m_eventMutex;
 
 	wil::com_ptr<ID3D12Fence> m_dxFence;
-	uint64_t m_nextFenceValue;
-	uint64_t m_lastCompletedFenceValue;
-	uint64_t m_lastSubmittedFenceValue;
+	std::atomic_uint64_t m_nextFenceValue;
+	std::atomic_uint64_t m_lastCompletedFenceValue;
+	std::atomic_uint64_t m_lastSubmittedFenceValue;
 	Microsoft::WRL::Wrappers::Event m_fenceEvent;
 };
 

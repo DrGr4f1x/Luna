@@ -40,10 +40,10 @@ Queue::Queue(ID3D12Device* device, QueueType queueType)
 	assert_succeeded(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_dxFence)));
 	SetDebugName(m_dxFence.get(), format("{} Queue Fence", queueType));
 
+	// We encode the queue type in the upper bits of the fence value so we can
+	// determine which queue a fence is associated with.
 	m_dxFence->Signal((uint64_t)m_type << 56);
 	m_lastSubmittedFenceValue = (uint64_t)m_type << 56;
-
-	m_fenceEvent.Attach(CreateEventEx(nullptr, nullptr, 0, EVENT_MODIFY_STATE | SYNCHRONIZE));
 }
 
 
@@ -62,11 +62,14 @@ uint64_t Queue::ExecuteCommandList(ID3D12CommandList* commandList)
 	m_dxQueue->ExecuteCommandLists(1, &commandList);
 
 	// Signal the next fence value (with the GPU)
-	m_dxQueue->Signal(m_dxFence.get(), m_nextFenceValue);
-	m_lastSubmittedFenceValue = m_nextFenceValue;
+	const uint64_t fenceValue = m_nextFenceValue.load(std::memory_order_relaxed);
+	m_dxQueue->Signal(m_dxFence.get(), fenceValue);
 
-	// And increment the fence value.  
-	return m_nextFenceValue++;
+	// And increment the fence value.
+	m_lastSubmittedFenceValue.store(fenceValue, std::memory_order_release);
+	m_nextFenceValue.store(fenceValue + 1, std::memory_order_release);
+
+	return fenceValue;
 }
 
 
@@ -88,24 +91,27 @@ uint64_t Queue::IncrementFence()
 {
 	lock_guard<mutex> lockGuard(m_fenceMutex);
 
-	m_dxQueue->Signal(m_dxFence.get(), m_nextFenceValue);
-	m_lastSubmittedFenceValue = m_nextFenceValue;
+	const uint64_t fenceValue = m_nextFenceValue.load(std::memory_order_relaxed);
+	m_dxQueue->Signal(m_dxFence.get(), fenceValue);
 
-	return m_nextFenceValue++;
+	m_lastSubmittedFenceValue.store(fenceValue, std::memory_order_release);
+	m_nextFenceValue.store(fenceValue + 1, std::memory_order_release);
+
+	return fenceValue;
 }
 
 
 bool Queue::IsFenceComplete(uint64_t fenceValue)
 {
 	// Avoid querying the fence value by testing against the last one seen.
-	// The max() is to protect against an unlikely race condition that could cause the last
-	// completed fence value to regress.
-	if (fenceValue > m_lastCompletedFenceValue)
+	uint64_t lastCompleted = m_lastCompletedFenceValue.load(std::memory_order_acquire);
+	if (fenceValue > lastCompleted)
+
 	{
-		m_lastCompletedFenceValue = std::max(m_lastCompletedFenceValue, m_dxFence->GetCompletedValue());
+		lastCompleted = UpdateLastCompletedFenceValue(m_dxFence->GetCompletedValue());
 	}
 
-	return fenceValue <= m_lastCompletedFenceValue;
+	return fenceValue <= lastCompleted;
 }
 
 
@@ -131,17 +137,20 @@ void Queue::WaitForFence(uint64_t fenceValue)
 		return;
 	}
 
-	// TODO:  Think about how this might affect a multi-threaded situation.  Suppose thread A
-	// wants to wait for fence 100, then thread B comes along and wants to wait for 99.  If
-	// the fence can only have one event set on completion, then thread B has to wait for 
-	// 100 before it knows 99 is ready.  Maybe insert sequential events?
-	{
-		lock_guard<mutex> guard(m_eventMutex);
+	ThrowIfFailed(m_dxFence->SetEventOnCompletion(fenceValue, nullptr));
 
-		ThrowIfFailed(m_dxFence->SetEventOnCompletion(fenceValue, m_fenceEvent.Get()));
-		std::ignore = WaitForSingleObjectEx(m_fenceEvent.Get(), INFINITE, FALSE);
-		m_lastCompletedFenceValue = fenceValue;
-	}
+	UpdateLastCompletedFenceValue(fenceValue);
+}
+
+
+uint64_t Queue::UpdateLastCompletedFenceValue(uint64_t fenceValue)
+{
+	uint64_t lastCompleted = m_lastCompletedFenceValue.load(std::memory_order_acquire);
+	while (lastCompleted < fenceValue &&
+		!m_lastCompletedFenceValue.compare_exchange_weak(lastCompleted, fenceValue, std::memory_order_acq_rel))
+	{}
+
+	return std::max(lastCompleted, fenceValue);
 }
 
 } // namespace Luna::DX12
