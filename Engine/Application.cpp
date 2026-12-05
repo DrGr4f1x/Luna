@@ -620,7 +620,10 @@ bool Application::Tick()
 			Update(); 
 		});
 
-	// Render Frame
+	// Render Frame.
+	// Don't render if the frame isn't visible.  When minimized, the Vulkan swapchain has 0 extent and keeps reporting as out of date.
+	// Double check this.  I might want to skip everything after the input checks if the frame is minimized or otherwise not visible.
+	if (m_isVisible)
 	{
 		ScopedEvent event("Frame");
 
