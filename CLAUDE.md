@@ -10,10 +10,11 @@ Luna is a C++20 rendering engine for Windows with two graphics backends, **Direc
 
 - Visual Studio 2022+ solution: `Luna.slnx` (`Luna.sln` is the legacy form). Configurations: `Debug`, `Profile`, `Release`, platform `x64`.
 - Prerequisites: the **Vulkan SDK** with `VULKAN_SDK` set (engine includes `$(VULKAN_SDK)\Include`; the shader compiler uses `$(VULKAN_SDK)\Bin\dxc.exe` for SPIR-V), vcpkg (manifest mode via `vcpkg.json` / `Directory.Build.props`, installs to `vcpkg_installed/`), NuGet restore (`packages.config`: D3D12 Agility SDK, glfw, CLI11, WIL, WinPixEventRuntime), and the .NET 8 SDK.
-- Build one app from the command line (MSBuild from a VS Developer prompt):
+- Build one app from the command line (MSBuild from a VS Developer prompt) by building its `.vcxproj` directly. `SolutionDir` must be passed explicitly (with a trailing backslash) because the project files rely on it; `/t:<App>` on `Luna.slnx` does not work (the target is applied to every project):
   ```
-  msbuild Luna.slnx /t:Bloom /p:Configuration=Debug /p:Platform=x64 /restore
+  msbuild Apps\Bloom\Bloom.vcxproj /p:Configuration=Debug /p:Platform=x64 /p:SolutionDir=D:\Depot\Luna\ /restore
   ```
+  This also builds Engine (a project reference), but not ShaderCompiler, which is only a solution-level dependency; build `Tools\ShaderCompiler` in Release first if its exe doesn't exist yet.
 - Every C++ project depends on `Tools/ShaderCompiler` (C# .NET 8). Shader compile steps run `Tools/ShaderCompiler/bin/Release/net8.0/ShaderCompiler.exe` and are **silently skipped if that exe doesn't exist**, so build ShaderCompiler in Release first if shaders aren't being produced.
 - There are no unit tests or linters; verify changes by running the relevant sample apps on both backends.
 
