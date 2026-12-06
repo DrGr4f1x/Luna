@@ -35,6 +35,7 @@ struct DepthBufferDesc
 	float clearDepth{ 1.0f };
 	uint8_t clearStencil{ 0 };
 	bool createShaderResources{ false };
+	bool multiQueueAccess{ false }; // Vulkan only, allow access from different queue families, e.g. graphics and compute.
 
 	DepthBufferDesc& SetName(const std::string& value) { name = value; return *this; }
 	constexpr DepthBufferDesc& SetResourceType(ResourceType value) noexcept { resourceType = value; return *this; }
@@ -48,6 +49,7 @@ struct DepthBufferDesc
 	constexpr DepthBufferDesc& SetClearDepth(float value) noexcept { clearDepth = value; return *this; }
 	constexpr DepthBufferDesc& SetClearStencil(uint8_t value) noexcept { clearStencil = value; return *this; }
 	constexpr DepthBufferDesc& SetCreateShaderResources(bool value) noexcept { createShaderResources = value; return *this; }
+	constexpr DepthBufferDesc& SetMultiQueueAccess(bool value) noexcept { multiQueueAccess = value; return *this; }
 };
 
 

@@ -42,6 +42,7 @@ struct ImageDesc
 	ResourceType resourceType{ ResourceType::Unknown };
 	GpuImageUsage imageUsage{ GpuImageUsage::Unknown };
 	MemoryAccess memoryAccess{ MemoryAccess::Unknown };
+	bool multiQueueAccess{ false };
 
 	ImageDesc& SetName(const std::string& value) { name = value; return *this; }
 	constexpr ImageDesc& SetWidth(uint64_t value) noexcept { width = value; return *this; }
@@ -54,6 +55,7 @@ struct ImageDesc
 	constexpr ImageDesc& SetResourceType(ResourceType value) noexcept { resourceType = value; return *this; }
 	constexpr ImageDesc& SetImageUsage(GpuImageUsage value) noexcept { imageUsage = value; return *this; }
 	constexpr ImageDesc& SetMemoryAccess(MemoryAccess value) noexcept { memoryAccess = value; return *this; }
+	constexpr ImageDesc& SetMultiQueueAccess(bool value) noexcept { multiQueueAccess = value; return *this; }
 };
 
 

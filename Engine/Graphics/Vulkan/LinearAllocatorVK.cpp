@@ -117,6 +117,9 @@ LinearAllocationPage* LinearAllocatorPageManager::CreateNewPage(size_t pageSize)
 		.usage	= GetBufferUsageFlags(type) | transferFlags
 	};
 
+	// Async compute contexts allocate from these pages too
+	Luna::VK::GetVulkanDevice()->SetConcurrentSharingMode(bufferCreateInfo);
+
 	VmaAllocationCreateInfo allocCreateInfo{};
 	allocCreateInfo.flags = GetMemoryFlags(MemoryAccess::CpuMapped);
 	allocCreateInfo.usage = GetMemoryUsage(MemoryAccess::CpuMapped);

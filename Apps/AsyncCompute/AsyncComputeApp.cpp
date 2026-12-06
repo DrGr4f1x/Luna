@@ -196,9 +196,10 @@ void AsyncComputeApp::InitComputePipeline()
 void AsyncComputeApp::InitTexturesAndDescriptorSets()
 {
 	ColorBufferDesc textureDesc{
-		.width = 512,
-		.height = 512,
-		.format = Format::RGBA8_UNorm
+		.width				= 512,
+		.height				= 512,
+		.format				= Format::RGBA8_UNorm,
+		.multiQueueAccess	= true
 	};
 
 	constexpr uint32_t numTextures = 2;

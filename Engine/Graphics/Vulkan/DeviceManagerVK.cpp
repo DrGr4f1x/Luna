@@ -348,6 +348,18 @@ void DeviceManager::CreateDeviceResources()
 	CreateQueue(QueueType::Compute);
 	CreateQueue(QueueType::Copy);
 
+	// Resources used on queues from different families need concurrent sharing (or explicit queue family
+	// ownership transfers), so tell the device which families are in use before any resources are created.
+	vector<uint32_t> queueFamilyIndices;
+	for (const auto& queue : m_queues)
+	{
+		if (queue)
+		{
+			queueFamilyIndices.push_back(queue->GetQueueFamilyIndex());
+		}
+	}
+	m_device->SetQueueFamilyIndices(queueFamilyIndices);
+
 	// Create the per-frame-in-flight acquire semaphores and frame fence values.  The per-image
 	// render-complete semaphores are created with the swapchain, since the driver may give us more
 	// images than we asked for.

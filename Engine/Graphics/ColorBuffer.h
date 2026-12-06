@@ -34,6 +34,7 @@ struct ColorBufferDesc
 	Format format{ Format::Unknown };
 	uint32_t numFragments{ 1 };
 	Color clearColor{ DirectX::Colors::Black };
+	bool multiQueueAccess{ false }; // Vulkan only, allow access from different queue families, e.g. graphics and compute.
 
 	ColorBufferDesc& SetName(const std::string& value) { name = value; return *this; }
 	constexpr ColorBufferDesc& SetResourceType(ResourceType value) noexcept { resourceType = value; return *this; }
@@ -46,6 +47,7 @@ struct ColorBufferDesc
 	constexpr ColorBufferDesc& SetFormat(Format value) noexcept { format = value; return *this; }
 	constexpr ColorBufferDesc& SetNumFragments(uint32_t value) noexcept { numFragments = value; return *this; }
 	ColorBufferDesc& SetClearColor(Color value) noexcept { clearColor = value; return *this; }
+	constexpr ColorBufferDesc& SetMultiQueueAccess(bool value) noexcept { multiQueueAccess = value; return *this; }
 };
 
 

@@ -101,6 +101,14 @@ public:
 
 	bool UseDeviceAddressCommands() const;
 
+	// Queue families that resources can be used on.  Must be set before any resources are created.
+	void SetQueueFamilyIndices(const std::vector<uint32_t>& queueFamilyIndices);
+
+	// When the queues span more than one queue family, makes the resource VK_SHARING_MODE_CONCURRENT
+	// across all of them, so it can be used on any queue without queue family ownership transfers.
+	void SetConcurrentSharingMode(VkBufferCreateInfo& createInfo) const noexcept;
+	void SetConcurrentSharingMode(VkImageCreateInfo& createInfo) const noexcept;
+
 protected:
 	wil::com_ptr<CVkImage> CreateImage(const ImageDesc& imageDesc);
 
@@ -129,6 +137,9 @@ protected:
 
 	// Device caps
 	Luna::DeviceCaps m_caps{};
+
+	// Unique queue family indices used by the graphics, compute, and copy queues
+	std::vector<uint32_t> m_queueFamilyIndices;
 
 	// Pipeline layout cache (RootSignature)
 	std::mutex m_pipelineLayoutMutex;

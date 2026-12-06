@@ -45,7 +45,9 @@ struct GpuBufferDesc
 	constexpr GpuBufferDesc& SetElementCount(size_t value) noexcept { elementCount = value; return *this; }
 	constexpr GpuBufferDesc& SetElementSize(size_t value) noexcept { elementSize = value; return *this; }
 	constexpr GpuBufferDesc& SetInitialData(const void* data) noexcept { initialData = data; return *this; }
+	constexpr GpuBufferDesc& SetAllowShaderResource(bool value) noexcept { bAllowShaderResource = value; return *this; }
 	constexpr GpuBufferDesc& SetAllowUnorderedAccess(bool value) noexcept { bAllowUnorderedAccess = value; return *this; }
+	constexpr GpuBufferDesc& SetRayTracingBuildInput(bool value) noexcept { bRayTracingBuildInput = value; return *this; }
 };
 
 

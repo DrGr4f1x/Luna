@@ -122,6 +122,37 @@ Device::Device(CVkDevice* device, CVmaAllocator* allocator, const Luna::DeviceCa
 }
 
 
+void Device::SetQueueFamilyIndices(const std::vector<uint32_t>& queueFamilyIndices)
+{
+	m_queueFamilyIndices = queueFamilyIndices;
+	std::ranges::sort(m_queueFamilyIndices);
+	const auto [first, last] = std::ranges::unique(m_queueFamilyIndices);
+	m_queueFamilyIndices.erase(first, last);
+}
+
+
+void Device::SetConcurrentSharingMode(VkBufferCreateInfo& createInfo) const noexcept
+{
+	if (m_queueFamilyIndices.size() > 1)
+	{
+		createInfo.sharingMode = VK_SHARING_MODE_CONCURRENT;
+		createInfo.queueFamilyIndexCount = (uint32_t)m_queueFamilyIndices.size();
+		createInfo.pQueueFamilyIndices = m_queueFamilyIndices.data();
+	}
+}
+
+
+void Device::SetConcurrentSharingMode(VkImageCreateInfo& createInfo) const noexcept
+{
+	if (m_queueFamilyIndices.size() > 1)
+	{
+		createInfo.sharingMode = VK_SHARING_MODE_CONCURRENT;
+		createInfo.queueFamilyIndexCount = (uint32_t)m_queueFamilyIndices.size();
+		createInfo.pQueueFamilyIndices = m_queueFamilyIndices.data();
+	}
+}
+
+
 DescriptorHeapPtr Device::CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers)
 {
 	// Descriptor heap
@@ -261,7 +292,8 @@ ColorBufferPtr Device::CreateColorBuffer(const ColorBufferDesc& colorBufferDesc)
 		.numSamples			= colorBufferDesc.numSamples,
 		.resourceType		= colorBufferDesc.resourceType,
 		.imageUsage			= GpuImageUsage::ColorBuffer,
-		.memoryAccess		= MemoryAccess::GpuReadWrite
+		.memoryAccess		= MemoryAccess::GpuReadWrite,
+		.multiQueueAccess	= colorBufferDesc.multiQueueAccess
 	};
 
 	if (HasFlag(colorBufferDesc.resourceType, ResourceType::Texture3D))
@@ -325,7 +357,8 @@ DepthBufferPtr Device::CreateDepthBuffer(const DepthBufferDesc& depthBufferDesc)
 		.numSamples			= depthBufferDesc.numSamples,
 		.resourceType		= depthBufferDesc.resourceType,
 		.imageUsage			= GpuImageUsage::DepthBuffer,
-		.memoryAccess		= MemoryAccess::GpuReadWrite
+		.memoryAccess		= MemoryAccess::GpuReadWrite,
+		.multiQueueAccess	= depthBufferDesc.multiQueueAccess
 	};
 
 	auto image = CreateImage(imageDesc);
@@ -451,6 +484,7 @@ GpuBufferPtr Device::CreateGpuBuffer(const GpuBufferDesc& gpuBufferDescIn)
 		.size	= gpuBufferDesc.elementCount * gpuBufferDesc.elementSize,
 		.usage	= GetBufferUsageFlags(gpuBufferDesc.resourceType) | transferFlags | extraFlags
 	};
+	SetConcurrentSharingMode(bufferCreateInfo);
 
 	VmaAllocationCreateInfo allocCreateInfo{};
 	allocCreateInfo.flags = GetMemoryFlags(gpuBufferDesc.memoryAccess);
@@ -1741,6 +1775,7 @@ ShaderBindingTablePtr Device::CreateShaderBindingTable(const ShaderBindingTableD
 				.size = size,
 				.usage = VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
 			};
+			SetConcurrentSharingMode(bufferCreateInfo);
 
 			VmaAllocationCreateInfo allocCreateInfo{};
 			allocCreateInfo.flags = GetMemoryFlags(bufferDesc.memoryAccess);
@@ -1955,7 +1990,10 @@ bool Device::InitializeTexture(ITexture* texture, const TextureInitializer& texI
 		.numSamples			= 1,
 		.resourceType		= textureVK->m_type,
 		.imageUsage			= GpuImageUsage::ShaderResource | GpuImageUsage::CopyDest,
-		.memoryAccess		= MemoryAccess::GpuReadWrite
+		.memoryAccess		= MemoryAccess::GpuReadWrite,
+		// Read-only textures can be sampled from any queue.  They gain little from compression,
+		// so it's cheap to share them across queue families.
+		.multiQueueAccess	= true
 	};
 
 	textureVK->m_image = CreateImage(imageDesc);
@@ -2048,6 +2086,7 @@ wil::com_ptr<CVkBuffer> Device::CreateDescriptorHeapBuffer(DescriptorHeapType ty
 		.size	= bufferSize,
 		.usage	= extraFlags
 	};
+	SetConcurrentSharingMode(bufferCreateInfo);
 
 	auto res = vmaCreateBuffer(*m_allocator, &bufferCreateInfo, &allocCreateInfo, &vkBuffer, &vmaBufferAllocation, nullptr);
 	assert(res == VK_SUCCESS);
@@ -2081,6 +2120,7 @@ wil::com_ptr<CVkBuffer> Device::CreateDescriptorBuffer(DescriptorHeapType type, 
 		.size	= sizeInBytes,
 		.usage	= extraFlags
 	};
+	SetConcurrentSharingMode(bufferCreateInfo);
 
 	VmaAllocationCreateInfo allocCreateInfo{};
 	const MemoryAccess memoryAccess = MemoryAccess::CpuWrite | MemoryAccess::GpuRead;
@@ -2160,6 +2200,11 @@ wil::com_ptr<CVkImage> Device::CreateImage(const ImageDesc& imageDesc)
 		.tiling			= VK_IMAGE_TILING_OPTIMAL,
 		.usage			= GetImageUsageFlags(imageDesc.imageUsage)
 	};
+
+	if (imageDesc.multiQueueAccess)
+	{
+		SetConcurrentSharingMode(imageCreateInfo);
+	}
 
 	// Remove storage flag if this format doesn't support it.
 	// TODO - Make a table with all the format properties?
@@ -3102,6 +3147,7 @@ wil::com_ptr<CVkBuffer> Device::CreateAccelerationStructureBuffer(const VkAccele
 		.size	= buildSizesInfo.accelerationStructureSize,
 		.usage	= extraFlags
 	};
+	SetConcurrentSharingMode(bufferCreateInfo);
 
 	VmaAllocationCreateInfo allocCreateInfo{};
 	const MemoryAccess memoryAccess = MemoryAccess::GpuReadWrite;
@@ -3134,6 +3180,7 @@ wil::com_ptr<CVkBuffer> Device::CreateRayTracingScratchBuffer(const VkAccelerati
 		.size = buildSizesInfo.buildScratchSize,
 		.usage = extraFlags
 	};
+	SetConcurrentSharingMode(bufferCreateInfo);
 
 	VmaAllocationCreateInfo allocCreateInfo{
 		.minAlignment = m_caps.memoryAlignment.scratchBufferOffset
@@ -3168,6 +3215,7 @@ wil::com_ptr<CVkBuffer> Device::CreateRayTracingInstanceBuffer(size_t sizeInByte
 		.size = sizeInBytes,
 		.usage = extraFlags
 	};
+	SetConcurrentSharingMode(bufferCreateInfo);
 
 	VmaAllocationCreateInfo allocCreateInfo{};
 	const MemoryAccess memoryAccess = MemoryAccess::GpuRead | MemoryAccess::CpuWrite;

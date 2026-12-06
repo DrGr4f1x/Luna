@@ -32,6 +32,7 @@ public:
 	void AddSignalSemaphore(SemaphorePtr semaphore, uint64_t value);
 
 	VkQueue GetVkQueue() const noexcept { return m_vkQueue; }
+	uint32_t GetQueueFamilyIndex() const noexcept { return m_queueFamilyIndex; }
 	const std::shared_ptr<std::mutex>& GetSubmitMutex() const noexcept { return m_submitMutex; }
 	SemaphorePtr GetTimelineSemaphore() const noexcept { return m_timelineSemaphore; }
 
