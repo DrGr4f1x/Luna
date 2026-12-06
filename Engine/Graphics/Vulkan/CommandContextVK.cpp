@@ -657,12 +657,17 @@ void CommandContextVK::FlushResourceBarriers()
 		vkBarrier.dstAccessMask = barrier.bUAVBarrier ? VK_ACCESS_2_SHADER_READ_BIT : GetAccessMask(barrier.afterState);
 		vkBarrier.srcStageMask = GetPipelineStage(barrier.beforeState);
 		vkBarrier.dstStageMask = GetPipelineStage(barrier.afterState);
-		if (barrier.beforeState == ResourceState::Undefined)
+
+		// Only apply this hack on graphics queue
+		if (m_commandListType == CommandListType::Graphics)
 		{
-			// The first transition of a swapchain image must chain with the image-acquire semaphore
-			// wait, which BeginFrame places at COLOR_ATTACHMENT_OUTPUT.  An empty srcStageMask would
-			// let the layout transition run before the presentation engine releases the image.
-			vkBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+			if (barrier.beforeState == ResourceState::Undefined)
+			{
+				// The first transition of a swapchain image must chain with the image-acquire semaphore
+				// wait, which BeginFrame places at COLOR_ATTACHMENT_OUTPUT.  An empty srcStageMask would
+				// let the layout transition run before the presentation engine releases the image.
+				vkBarrier.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+			}
 		}
 		vkBarrier.oldLayout = GetImageLayout(barrier.beforeState);
 		vkBarrier.newLayout = GetImageLayout(barrier.afterState);

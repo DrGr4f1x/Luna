@@ -106,7 +106,6 @@ bool Queue::IsFenceComplete(uint64_t fenceValue)
 	// Avoid querying the fence value by testing against the last one seen.
 	uint64_t lastCompleted = m_lastCompletedFenceValue.load(std::memory_order_acquire);
 	if (fenceValue > lastCompleted)
-
 	{
 		lastCompleted = UpdateLastCompletedFenceValue(m_dxFence->GetCompletedValue());
 	}

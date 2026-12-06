@@ -43,6 +43,7 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <queue>
 #include <span>
 #include <string>
 #include <variant>

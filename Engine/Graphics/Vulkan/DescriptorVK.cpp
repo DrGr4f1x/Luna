@@ -68,7 +68,7 @@ void Descriptor::ReadStorageImageDescriptor(Device* device, VkImageViewCreateInf
 			vkDevice,
 			device->GetDeviceCaps().descriptorBuffer.descriptorSize.storageImage,
 			VK_IMAGE_LAYOUT_GENERAL,
-			VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+			VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
 			imageView);
 	}
 }
