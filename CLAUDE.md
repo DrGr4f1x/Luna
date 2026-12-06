@@ -26,9 +26,9 @@ Luna is a C++20 rendering engine for Windows with two graphics backends, **Direc
 ## Creating a new app
 
 ```
-MakeNewApp.bat <AppName>
+MakeNewApp.bat <AppName> [SolutionFolder]
 ```
-Run from the repo root (needs Python 3). It copies `Programs/AppGen/Templates` into `Apps/<AppName>`; you must then add the `.vcxproj` to `Luna.slnx` yourself (with a build dependency on ShaderCompiler, like the other apps).
+Run from the repo root (needs Python 3). It copies `Programs/AppGen/Templates` into `Apps/<AppName>` and adds the new `.vcxproj` to a solution folder in `Luna.slnx` (alphabetically, with a build dependency on ShaderCompiler). `SolutionFolder` defaults to `/Apps/`; a relative name like `SaschaWillems` goes under `/Apps/`, a name starting with `/` is used as given, and missing folders are created.
 
 ## Architecture
 

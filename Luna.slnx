@@ -17,6 +17,11 @@
     <Project Path="Apps/RayTracingSimpleLighting/RayTracingSimpleLighting.vcxproj" Id="b35d311c-e81b-40eb-a779-b57920b87916" />
     <Project Path="Apps/VariableRateShading/VariableRateShading.vcxproj" Id="01efb9fd-d37d-476c-b622-57057f61a8a4" />
   </Folder>
+  <Folder Name="/Apps/NVIDIA/">
+    <Project Path="Apps/AsyncCompute/AsyncCompute.vcxproj" Id="3d99f9f7-bbbe-4320-bac6-4145340a0cb6">
+      <BuildDependency Project="Tools/ShaderCompiler/ShaderCompiler.csproj" />
+    </Project>
+  </Folder>
   <Folder Name="/Apps/SaschaWillems/">
     <Project Path="Apps/Bloom/Bloom.vcxproj" Id="8f2201d5-a788-4c2e-be98-6ad608098d8d">
       <BuildDependency Project="Tools/ShaderCompiler/ShaderCompiler.csproj" />
