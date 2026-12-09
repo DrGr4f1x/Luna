@@ -87,6 +87,7 @@ public:
 
 	virtual void Configure();
 	virtual void Startup() {}
+	virtual void PreShutdown() {}
 	virtual void Shutdown() {}
 
 	virtual void Update() {}

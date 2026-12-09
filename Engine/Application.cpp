@@ -234,6 +234,8 @@ void Application::Run()
 		m_currentFrame++;
 	}
 
+	PreShutdown();
+
 	m_deviceManager->WaitForGpu();
 
 	Finalize();

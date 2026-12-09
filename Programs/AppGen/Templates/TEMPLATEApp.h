@@ -22,6 +22,7 @@ public:
 
 	void Configure() final;
 	void Startup() final;
+	void PreShutdown() final;
 	void Shutdown() final;
 
 	void Update() final;

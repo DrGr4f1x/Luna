@@ -28,6 +28,12 @@ AsyncComputeApp::AsyncComputeApp(uint32_t width, uint32_t height)
 }
 
 
+AsyncComputeApp::~AsyncComputeApp()
+{
+	TerminateThread();
+}
+
+
 int AsyncComputeApp::ProcessCommandLine(int argc, char* argv[])
 {
 	// Handle commandline arguments here
@@ -48,9 +54,15 @@ void AsyncComputeApp::Startup()
 }
 
 
-void AsyncComputeApp::Shutdown()
+void AsyncComputeApp::PreShutdown()
 {
 	TerminateThread();
+}
+
+
+void AsyncComputeApp::Shutdown()
+{
+	// Application cleanup on shutdown
 }
 
 

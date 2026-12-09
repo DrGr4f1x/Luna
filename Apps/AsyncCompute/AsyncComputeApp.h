@@ -57,11 +57,13 @@ class AsyncComputeApp : public Luna::Application
 {
 public:
 	AsyncComputeApp(uint32_t width, uint32_t height);
+	~AsyncComputeApp();
 
 	int ProcessCommandLine(int argc, char* argv[]) final;
 
 	void Configure() final;
 	void Startup() final;
+	void PreShutdown() final;
 	void Shutdown() final;
 
 	void Update() final;

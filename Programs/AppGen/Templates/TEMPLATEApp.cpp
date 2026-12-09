@@ -46,6 +46,13 @@ void TEMPLATEApp::Startup()
 }
 
 
+void TEMPLATEApp::PreShutdown()
+{
+	// Application pre-shutdown.  Use this for cleanup that needs to happen while the device is still live.
+	// Example: terminating worker threads and async tasks.
+}
+
+
 void TEMPLATEApp::Shutdown()
 {
 	// Application cleanup on shutdown
