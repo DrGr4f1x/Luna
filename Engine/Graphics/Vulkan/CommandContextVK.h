@@ -12,7 +12,6 @@
 
 #include "Graphics\CommandContext.h"
 #include "Graphics\Vulkan\VulkanCommon.h"
-#include "Graphics\Vulkan\DynamicDescriptorHeapVK.h"
 #include "Graphics\Vulkan\LinearAllocatorVK.h"
 
 using namespace Microsoft::WRL;
@@ -29,6 +28,7 @@ class DepthBuffer;
 class GpuBuffer;
 class GraphicsContext;
 class HeapRootSignature;
+class IDescriptorHeapVK;
 
 
 struct TextureBarrier
@@ -59,8 +59,6 @@ struct BufferBarrier
 
 class CommandContextVK final : public ICommandContext
 {
-	friend class DynamicDescriptorHeap;
-
 public:
 	CommandContextVK(CVkDevice* device, CommandListType type);
 	~CommandContextVK() = default;
@@ -148,23 +146,6 @@ public:
 	void SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet) override;
 	void SetResources(CommandListType type, ResourceSet& resourceSet) override;
 
-	// Dynamic SRVs, using DynamicDescriptorHeap
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IColorBuffer* colorBuffer) override;
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IDepthBuffer* depthBuffer, bool depthSrv) override;
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IGpuBuffer* gpuBuffer) override;
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const ITexture* texture) override;
-
-	// Dynamic UAVs, using DynamicDescriptorHeap
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IColorBuffer* colorBuffer) override;
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IDepthBuffer* depthBuffer) override;
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IGpuBuffer* gpuBuffer) override;
-
-	// Dynamic CBV, using DynamicDescriptorHeap
-	void SetCBV(CommandListType type, uint32_t rootIndex, uint32_t cbvRegister, const IGpuBuffer* gpuBuffer) override;
-
-	// Dynamic sampler, using DynamicDescriptorHeap
-	void SetSampler(CommandListType type, uint32_t rootIndex, uint32_t samplerRegister, const ISampler* sampler) override;
-
 	void SetIndexBuffer(const IGpuBuffer* gpuBuffer) override;
 	void SetVertexBuffer(uint32_t slot, const IGpuBuffer* gpuBuffer) override;
 	void SetDynamicVertexBuffer(uint32_t slot, size_t numVertices, size_t vertexStride, DynAlloc dynAlloc) override;
@@ -217,20 +198,11 @@ private:
 	void BindDescriptorBuffers();
 	void BindDescriptorHeaps(bool bindResourceHeap = true, bool bindSamplerHeap = true);
 
-	void UpdateAndBindDynamicDescriptors(bool graphicsPipe);
-	void SetDynamicDescriptor(CommandListType type, uint32_t rootIndex, DescriptorRegisterType registerType, uint32_t shaderRegister, const IDescriptor* descriptor);
-
 	void SetRenderingArea(uint32_t width, uint32_t height);
 	void SetRenderingArea(const ColorBuffer& colorBuffer);
 	void SetRenderingArea(const DepthBuffer& depthBuffer);
 	void BeginRenderingBlock();
 	void ResetRenderTargets();
-
-	void ParseRootSignature(CommandListType type);
-	bool IsRootSignatureParsed(CommandListType type) const noexcept
-	{
-		return (type == CommandListType::Graphics) ? m_isGraphicsRootSignatureParsed : m_isComputeRootSignatureParsed;
-	}
 
 	void SetPushData(uint32_t offset, const void* data, size_t size);
 	void CommitPushData();
@@ -266,13 +238,6 @@ private:
 	std::string m_id;
 	wil::com_ptr<CVkDevice> m_device;
 	CommandListType m_commandListType;
-
-	// Dynamic descriptors (descriptor buffer path)
-	DynamicDescriptorBuffer m_dynamicResourceDescriptorBuffer;
-	DynamicDescriptorBuffer m_dynamicSamplerDescriptorBuffer;
-
-	// Dynamic descriptors (descriptor heap path)
-	DynamicDescriptorHeap m_dynamicDescriptorHeap;
 
 	VkCommandBuffer m_commandBuffer{ VK_NULL_HANDLE };
 

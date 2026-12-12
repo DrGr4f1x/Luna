@@ -147,23 +147,6 @@ public:
 	virtual void SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet) = 0;
 	virtual void SetResources(CommandListType type, ResourceSet& resourceSet) = 0;
 
-	// Dynamic SRVs, using the DynamicDescriptorHeap
-	virtual void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IColorBuffer* colorBuffer) = 0;
-	virtual void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IDepthBuffer* depthBuffer, bool depthSrv) = 0;
-	virtual void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IGpuBuffer* gpuBuffer) = 0;
-	virtual void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const ITexture* texture) = 0;
-
-	// Dynamic UAVs, using the DynamicDescriptorHeap
-	virtual void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IColorBuffer* colorBuffer) = 0;
-	virtual void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IDepthBuffer* depthBuffer) = 0;
-	virtual void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IGpuBuffer* gpuBuffer) = 0;
-
-	// Dynamic CBV, using the DynamicDescriptorHeap
-	virtual void SetCBV(CommandListType type, uint32_t rootIndex, uint32_t cbvRegister, const IGpuBuffer* gpuBuffer) = 0;
-
-	// Dynamic sampler, using the DynamicDescriptorHeap
-	virtual void SetSampler(CommandListType type, uint32_t rootIndex, uint32_t samplerRegister, const ISampler* sampler) = 0;
-
 	virtual void SetIndexBuffer(const IGpuBuffer* gpuBuffer) = 0;
 	virtual void SetVertexBuffer(uint32_t slot, const IGpuBuffer* gpuBuffer) = 0;
 	virtual void SetDynamicVertexBuffer(uint32_t slot, size_t numVertices, size_t vertexStride, DynAlloc dynAlloc) = 0;
@@ -329,23 +312,6 @@ public:
 	// Descriptor tables
 	void SetDescriptors(uint32_t rootIndex, const DescriptorSetPtr& descriptorSet);
 	void SetResources(ResourceSet& resourceSet);
-
-	// Dynamic SRVs, using the DynamicDescriptorHeap
-	void SetSRV(uint32_t rootIndex, uint32_t srvRegister, ColorBufferPtr& colorBuffer);
-	void SetSRV(uint32_t rootIndex, uint32_t srvRegister, DepthBufferPtr& depthBuffer, bool depthSrv = true);
-	void SetSRV(uint32_t rootIndex, uint32_t srvRegister, GpuBufferPtr& gpuBuffer);
-	void SetSRV(uint32_t rootIndex, uint32_t srvRegister, TexturePtr& texture);
-
-	// Dynamic UAVs, using the DynamicDescriptorHeap
-	void SetUAV(uint32_t rootIndex, uint32_t uavRegister, ColorBufferPtr& colorBuffer);
-	void SetUAV(uint32_t rootIndex, uint32_t uavRegister, DepthBufferPtr& depthBuffer);
-	void SetUAV(uint32_t rootIndex, uint32_t uavRegister, GpuBufferPtr& gpuBuffer);
-
-	// Dynamic CBV, using the DynamicDescriptorHeap
-	void SetCBV(uint32_t rootIndex, uint32_t cbvRegister, GpuBufferPtr& gpuBuffer);
-
-	// Dynamic sampler, using the DynamicDescriptorHeap
-	void SetSampler(uint32_t rootIndex, uint32_t samplerRegister, SamplerPtr& sampler);
 
 	void SetIndexBuffer(const GpuBufferPtr& gpuBuffer);
 	void SetVertexBuffer(uint32_t slot, const GpuBufferPtr& gpuBuffer);
@@ -820,60 +786,6 @@ inline void GraphicsContext::SetResources(ResourceSet& resourceSet)
 }
 
 
-inline void GraphicsContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, ColorBufferPtr& colorBuffer)
-{
-	m_contextImpl->SetSRV(CommandListType::Graphics, rootParam, srvRegister, colorBuffer.get());
-}
-
-
-inline void GraphicsContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, DepthBufferPtr& depthBuffer, bool depthSrv)
-{
-	m_contextImpl->SetSRV(CommandListType::Graphics, rootParam, srvRegister, depthBuffer.get(), depthSrv);
-}
-
-
-inline void GraphicsContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, GpuBufferPtr& gpuBuffer)
-{
-	m_contextImpl->SetSRV(CommandListType::Graphics, rootParam, srvRegister, gpuBuffer.get());
-}
-
-
-inline void GraphicsContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, TexturePtr& texture)
-{
-	m_contextImpl->SetSRV(CommandListType::Graphics, rootParam, srvRegister, texture.Get());
-}
-
-
-inline void GraphicsContext::SetUAV(uint32_t rootParam, uint32_t uavRegister, ColorBufferPtr& colorBuffer)
-{
-	m_contextImpl->SetUAV(CommandListType::Graphics, rootParam, uavRegister, colorBuffer.get());
-}
-
-
-inline void GraphicsContext::SetUAV(uint32_t rootParam, uint32_t uavRegister, DepthBufferPtr& depthBuffer)
-{
-	m_contextImpl->SetUAV(CommandListType::Graphics, rootParam, uavRegister, depthBuffer.get());
-}
-
-
-inline void GraphicsContext::SetUAV(uint32_t rootParam, uint32_t uavRegister, GpuBufferPtr& gpuBuffer)
-{
-	m_contextImpl->SetUAV(CommandListType::Graphics, rootParam, uavRegister, gpuBuffer.get());
-}
-
-
-inline void GraphicsContext::SetCBV(uint32_t rootParam, uint32_t cbvRegister, GpuBufferPtr& gpuBuffer)
-{
-	m_contextImpl->SetCBV(CommandListType::Graphics, rootParam, cbvRegister, gpuBuffer.get());
-}
-
-
-inline void GraphicsContext::SetSampler(uint32_t rootParam, uint32_t samplerRegister, SamplerPtr& sampler)
-{
-	m_contextImpl->SetSampler(CommandListType::Graphics, rootParam, samplerRegister, sampler.get());
-}
-
-
 inline void GraphicsContext::SetIndexBuffer(const GpuBufferPtr& gpuBuffer)
 {
 	m_contextImpl->SetIndexBuffer(gpuBuffer.get());
@@ -1047,60 +959,6 @@ inline void ComputeContext::SetDescriptors(uint32_t rootIndex, const DescriptorS
 inline void ComputeContext::SetResources(ResourceSet& resourceSet)
 {
 	m_contextImpl->SetResources(CommandListType::Compute, resourceSet);
-}
-
-
-inline void ComputeContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, ColorBufferPtr& colorBuffer)
-{
-	m_contextImpl->SetSRV(CommandListType::Compute, rootParam, srvRegister, colorBuffer.get());
-}
-
-
-inline void ComputeContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, DepthBufferPtr& depthBuffer, bool depthSrv)
-{
-	m_contextImpl->SetSRV(CommandListType::Compute, rootParam, srvRegister, depthBuffer.get(), depthSrv);
-}
-
-
-inline void ComputeContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, GpuBufferPtr& gpuBuffer)
-{
-	m_contextImpl->SetSRV(CommandListType::Compute, rootParam, srvRegister, gpuBuffer.get());
-}
-
-
-inline void ComputeContext::SetSRV(uint32_t rootParam, uint32_t srvRegister, TexturePtr& texture)
-{
-	m_contextImpl->SetSRV(CommandListType::Compute, rootParam, srvRegister, texture.Get());
-}
-
-
-inline void ComputeContext::SetUAV(uint32_t rootParam, uint32_t uavRegister, ColorBufferPtr& colorBuffer)
-{
-	m_contextImpl->SetUAV(CommandListType::Compute, rootParam, uavRegister, colorBuffer.get());
-}
-
-
-inline void ComputeContext::SetUAV(uint32_t rootParam, uint32_t uavRegister, DepthBufferPtr& depthBuffer)
-{
-	m_contextImpl->SetUAV(CommandListType::Compute, rootParam, uavRegister, depthBuffer.get());
-}
-
-
-inline void ComputeContext::SetUAV(uint32_t rootParam, uint32_t uavRegister, GpuBufferPtr& gpuBuffer)
-{
-	m_contextImpl->SetUAV(CommandListType::Compute, rootParam, uavRegister, gpuBuffer.get());
-}
-
-
-inline void ComputeContext::SetCBV(uint32_t rootParam, uint32_t cbvRegister, GpuBufferPtr& gpuBuffer)
-{
-	m_contextImpl->SetCBV(CommandListType::Compute, rootParam, cbvRegister, gpuBuffer.get());
-}
-
-
-inline void ComputeContext::SetSampler(uint32_t rootParam, uint32_t samplerRegister, SamplerPtr& sampler)
-{
-	m_contextImpl->SetSampler(CommandListType::Compute, rootParam, samplerRegister, sampler.get());
 }
 
 

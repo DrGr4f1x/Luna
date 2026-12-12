@@ -151,9 +151,6 @@ VkBufferImageCopy TextureSubResourceDataToVulkan(const TextureSubresourceData& d
 CommandContextVK::CommandContextVK(CVkDevice* device, CommandListType type)
 	: m_device{ device }
 	, m_commandListType{ type }
-	, m_dynamicResourceDescriptorBuffer{ *this, DescriptorHeapType::Resource }
-	, m_dynamicSamplerDescriptorBuffer{ *this, DescriptorHeapType::Sampler }
-	, m_dynamicDescriptorHeap{ *this }
 {
 	m_useDescriptorHeaps = GetVulkanDevice()->UseDescriptorHeap();
 	m_useDeviceAddressCommands = GetVulkanDevice()->UseDeviceAddressCommands();
@@ -350,12 +347,6 @@ uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
 		// pages stay valid until Finish.
 		m_pushDataDirty = m_pushDataCurrentSize > 0;
 	}
-	else
-	{
-		// The dynamic descriptor sets' offsets were bound in the old command buffer
-		m_dynamicResourceDescriptorBuffer.UnbindAllValid();
-		m_dynamicSamplerDescriptorBuffer.UnbindAllValid();
-	}
 
 	if (m_graphicsPipeline != VK_NULL_HANDLE)
 	{
@@ -411,11 +402,6 @@ uint64_t CommandContextVK::Finish(bool bWaitForCompletion)
 	uint64_t fenceValue = queueVK->ExecuteCommandList(m_commandBuffer);
 	queueVK->DiscardCommandBuffer(fenceValue, m_commandBuffer);
 	m_commandBuffer = VK_NULL_HANDLE;
-
-	// Recycle dynamic allocations
-	m_dynamicResourceDescriptorBuffer.CleanupUsedBuffers(fenceValue);
-	m_dynamicSamplerDescriptorBuffer.CleanupUsedBuffers(fenceValue);
-	m_dynamicDescriptorHeap.CleanupUsedPages(fenceValue);
 
 	m_cpuLinearAllocator.CleanupUsedPages(fenceValue);
 
@@ -1420,60 +1406,6 @@ void CommandContextVK::SetResources(CommandListType type, ResourceSet& resourceS
 }
 
 
-void CommandContextVK::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IColorBuffer* colorBuffer)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::SRV, srvRegister, colorBuffer->GetSrvDescriptor());
-}
-
-
-void CommandContextVK::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IDepthBuffer* depthBuffer, bool depthSrv)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::SRV, srvRegister, depthBuffer->GetSrvDescriptor(depthSrv));
-}
-
-
-void CommandContextVK::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IGpuBuffer* gpuBuffer)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::SRV, srvRegister, gpuBuffer->GetSrvDescriptor());
-}
-
-
-void CommandContextVK::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const ITexture* texture)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::SRV, srvRegister, texture->GetDescriptor());
-}
-
-
-void CommandContextVK::SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IColorBuffer* colorBuffer)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::UAV, uavRegister, colorBuffer->GetUavDescriptor());
-}
-
-
-void CommandContextVK::SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IDepthBuffer* depthBuffer)
-{
-	assert_msg(false, "Depth UAVs not yet supported");
-}
-
-
-void CommandContextVK::SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IGpuBuffer* gpuBuffer)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::UAV, uavRegister, gpuBuffer->GetUavDescriptor());
-}
-
-
-void CommandContextVK::SetCBV(CommandListType type, uint32_t rootIndex, uint32_t cbvRegister, const IGpuBuffer* gpuBuffer)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::CBV, cbvRegister, gpuBuffer->GetCbvDescriptor());
-}
-
-
-void CommandContextVK::SetSampler(CommandListType type, uint32_t rootIndex, uint32_t samplerRegister, const ISampler* sampler)
-{
-	SetDynamicDescriptor(type, rootIndex, DescriptorRegisterType::Sampler, samplerRegister, sampler->GetDescriptor());
-}
-
-
 void CommandContextVK::SetIndexBuffer(const IGpuBuffer* gpuBuffer)
 {
 	const bool is16Bit = gpuBuffer->GetElementSize() == sizeof(uint16_t);
@@ -1827,14 +1759,6 @@ void CommandContextVK::SetDescriptorBuffers(std::span<DescriptorHeapType> buffer
 	if (anyChanged)
 	{
 		BindDescriptorBuffers();
-
-		// If the dynamic descriptor buffers share slots with the application's, their sets now point
-		// into the wrong buffer
-		if (!UseSeparateDynamicDescriptorBufferSlots())
-		{
-			m_dynamicResourceDescriptorBuffer.UnbindAllValid();
-			m_dynamicSamplerDescriptorBuffer.UnbindAllValid();
-		}
 	}
 }
 
@@ -2077,54 +2001,6 @@ void CommandContextVK::BindDescriptorHeaps(bool bindResourceHeap, bool bindSampl
 }
 
 
-void CommandContextVK::UpdateAndBindDynamicDescriptors(bool graphicsPipe)
-{
-	if (m_useDescriptorHeaps)
-	{
-		m_dynamicDescriptorHeap.CommitStagedTables(graphicsPipe);
-	}
-	else
-	{
-		m_dynamicResourceDescriptorBuffer.UpdateAndBindDescriptorSets(m_commandBuffer, graphicsPipe);
-		m_dynamicSamplerDescriptorBuffer.UpdateAndBindDescriptorSets(m_commandBuffer, graphicsPipe);
-	}
-}
-
-
-void CommandContextVK::SetDynamicDescriptor(CommandListType type, uint32_t rootIndex, DescriptorRegisterType registerType, uint32_t shaderRegister, const IDescriptor* descriptor)
-{
-	assert(type == CommandListType::Graphics || type == CommandListType::Compute);
-	assert(descriptor != nullptr);
-
-	ParseRootSignature(type);
-
-	const bool graphicsPipe = type == CommandListType::Graphics;
-	const Descriptor* descriptorVK = (const Descriptor*)descriptor;
-
-	if (m_useDescriptorHeaps)
-	{
-		m_dynamicDescriptorHeap.SetDescriptor(graphicsPipe, rootIndex, registerType, shaderRegister, descriptorVK);
-	}
-	else
-	{
-		uint32_t binding = shaderRegister;
-		switch (registerType)
-		{
-		case DescriptorRegisterType::SRV:		binding += GetRegisterShiftSRV(); break;
-		case DescriptorRegisterType::UAV:		binding += GetRegisterShiftUAV(); break;
-		case DescriptorRegisterType::CBV:		binding += GetRegisterShiftCBV(); break;
-		case DescriptorRegisterType::Sampler:	binding += GetRegisterShiftSampler(); break;
-		}
-
-		auto& dynamicDescriptorBuffer = (registerType == DescriptorRegisterType::Sampler) ?
-			m_dynamicSamplerDescriptorBuffer :
-			m_dynamicResourceDescriptorBuffer;
-
-		dynamicDescriptorBuffer.SetDescriptor(graphicsPipe, rootIndex, binding, 0, descriptorVK);
-	}
-}
-
-
 void CommandContextVK::SetRenderingArea(uint32_t width, uint32_t height)
 {
 	m_renderingArea.offset.x = 0;
@@ -2209,51 +2085,6 @@ void CommandContextVK::ResetRenderTargets()
 }
 
 
-void CommandContextVK::ParseRootSignature(CommandListType type)
-{
-	const IRootSignatureVK* rootSignatureVK = nullptr;
-	bool graphicsPipe = true;
-	bool shouldParse = false;
-
-	if (type == CommandListType::Graphics)
-	{
-		if (!m_isGraphicsRootSignatureParsed && (m_graphicsRootSignature != nullptr))
-		{
-			rootSignatureVK = (const IRootSignatureVK*)m_graphicsRootSignature;
-			shouldParse = true;
-
-			m_isGraphicsRootSignatureParsed = true;
-		}
-	}
-	else
-	{
-		if (!m_isComputeRootSignatureParsed && (m_computeRootSignature != nullptr))
-		{
-			rootSignatureVK = (const IRootSignatureVK*)m_computeRootSignature;
-			graphicsPipe = false;
-			shouldParse = true;
-
-			m_isComputeRootSignatureParsed = true;
-		}
-	}
-
-	if (shouldParse)
-	{
-		if (rootSignatureVK->GetDescriptorManagement() == DescriptorManagement::Heap)
-		{
-			const auto* heapRootSignature = (const HeapRootSignature*)rootSignatureVK;
-			m_dynamicDescriptorHeap.ParseRootSignature(*heapRootSignature, graphicsPipe);
-		}
-		else
-		{
-			const auto* bufferRootSignature = (const BufferRootSignature*)rootSignatureVK;
-			m_dynamicResourceDescriptorBuffer.ParseRootSignature(*bufferRootSignature, graphicsPipe);
-			m_dynamicSamplerDescriptorBuffer.ParseRootSignature(*bufferRootSignature, graphicsPipe);
-		}
-	}
-}
-
-
 void CommandContextVK::SetPushData(uint32_t offset, const void* data, size_t size)
 {
 	assert(offset + size <= m_pushDataCurrentSize);
@@ -2288,13 +2119,6 @@ void CommandContextVK::PreDraw()
 {
 	FlushResourceBarriers();
 
-	// Dynamic descriptors are only committed if they were staged for the current root signature
-	if (IsRootSignatureParsed(CommandListType::Graphics))
-	{
-		const bool graphicsPipe = true;
-		UpdateAndBindDynamicDescriptors(graphicsPipe);
-	}
-
 	if (m_useDescriptorHeaps)
 	{
 		CommitPushData();
@@ -2305,13 +2129,6 @@ void CommandContextVK::PreDraw()
 void CommandContextVK::PreDispatch()
 {
 	FlushResourceBarriers();
-
-	// Dynamic descriptors are only committed if they were staged for the current root signature
-	if (IsRootSignatureParsed(CommandListType::Compute))
-	{
-		const bool graphicsPipe = false;
-		UpdateAndBindDynamicDescriptors(graphicsPipe);
-	}
 
 	if (m_useDescriptorHeaps)
 	{

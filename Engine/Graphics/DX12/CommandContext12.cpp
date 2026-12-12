@@ -72,8 +72,6 @@ inline D3D12_SUBRESOURCE_DATA TextureSubResourceDataToDX12(const TextureSubresou
 
 CommandContext12::CommandContext12(CommandListType type)
 	: m_commandListType{ type }
-	, m_dynamicViewDescriptorHeap{ *this, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV }
-	, m_dynamicSamplerDescriptorHeap{ *this, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER }
 	, m_cpuLinearAllocator{ kCpuWritable }
 {
 	ZeroMemory(m_currentDescriptorHeaps, sizeof(m_currentDescriptorHeaps));
@@ -262,8 +260,6 @@ uint64_t CommandContext12::Finish(bool bWaitForCompletion)
 	cmdQueue12->DiscardAllocator(fenceValue, m_currentAllocator);
 	m_currentAllocator = nullptr;
 
-	m_dynamicViewDescriptorHeap.CleanupUsedHeaps(fenceValue);
-	m_dynamicSamplerDescriptorHeap.CleanupUsedHeaps(fenceValue);
 	m_cpuLinearAllocator.CleanupUsedPages(fenceValue);
 
 	if (bWaitForCompletion)
@@ -409,15 +405,16 @@ DynAlloc CommandContext12::ReserveUploadMemory(size_t sizeInBytes)
 
 void CommandContext12::ClearUAV(IGpuBuffer* gpuBuffer)
 {
-	FlushResourceBarriers();
+	assert(false);
+	//FlushResourceBarriers();
 
-	// After binding a UAV, we can get a GPU handle that is required to clear it as a UAV (because it essentially runs
-	// a shader to set all of the values).
-	Descriptor* uavDescriptor = (Descriptor*)gpuBuffer->GetUavDescriptor();
+	//// After binding a UAV, we can get a GPU handle that is required to clear it as a UAV (because it essentially runs
+	//// a shader to set all of the values).
+	//Descriptor* uavDescriptor = (Descriptor*)gpuBuffer->GetUavDescriptor();
 
-	D3D12_GPU_DESCRIPTOR_HANDLE GpuVisibleHandle = m_dynamicViewDescriptorHeap.UploadDirect(uavDescriptor->GetHandleCPU());
-	const UINT clearColor[4] = {};
-	m_commandList->ClearUnorderedAccessViewUint(GpuVisibleHandle, uavDescriptor->GetHandleCPU(), ((GpuBuffer*)gpuBuffer)->GetResource(), clearColor, 0, nullptr);
+	//D3D12_GPU_DESCRIPTOR_HANDLE GpuVisibleHandle = m_dynamicViewDescriptorHeap.UploadDirect(uavDescriptor->GetHandleCPU());
+	//const UINT clearColor[4] = {};
+	//m_commandList->ClearUnorderedAccessViewUint(GpuVisibleHandle, uavDescriptor->GetHandleCPU(), ((GpuBuffer*)gpuBuffer)->GetResource(), clearColor, 0, nullptr);
 }
 
 
@@ -637,8 +634,6 @@ void CommandContext12::SetRootSignature(CommandListType type, const IRootSignatu
 
 		m_commandList->SetGraphicsRootSignature(d3d12RootSignature);
 		m_graphicsRootSignatureDX12 = d3d12RootSignature;
-		m_dynamicViewDescriptorHeap.ParseGraphicsRootSignature(*rootSignature12);
-		m_dynamicSamplerDescriptorHeap.ParseGraphicsRootSignature(*rootSignature12);
 	}
 	else
 	{
@@ -653,8 +648,6 @@ void CommandContext12::SetRootSignature(CommandListType type, const IRootSignatu
 
 		m_commandList->SetComputeRootSignature(d3d12RootSignature);
 		m_computeRootSignatureDX12 = d3d12RootSignature;
-		m_dynamicViewDescriptorHeap.ParseComputeRootSignature(*rootSignature12);
-		m_dynamicSamplerDescriptorHeap.ParseComputeRootSignature(*rootSignature12);
 	}
 }
 
@@ -994,115 +987,6 @@ void CommandContext12::SetResources(CommandListType type, ResourceSet& resourceS
 }
 
 
-void CommandContext12::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IColorBuffer* colorBuffer)
-{
-	ColorBuffer* colorBuffer12 = (ColorBuffer*)colorBuffer;
-	assert(colorBuffer12 != nullptr);
-
-	auto descriptor = ((const Descriptor*)colorBuffer12->GetSrvDescriptor())->GetHandleCPU();
-
-	uint32_t offset = GetSrvDescriptorOffset(type, rootIndex, srvRegister);
-	
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &descriptor);
-}
-
-
-void CommandContext12::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IDepthBuffer* depthBuffer, bool depthSrv)
-{
-	auto descriptor = ((const Descriptor*)depthBuffer->GetSrvDescriptor(depthSrv))->GetHandleCPU();
-
-	uint32_t offset = GetSrvDescriptorOffset(type, rootIndex, srvRegister);
-
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &descriptor);
-}
-
-
-void CommandContext12::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IGpuBuffer* gpuBuffer)
-{
-	GpuBuffer* gpuBuffer12 = (GpuBuffer*)gpuBuffer;
-	assert(gpuBuffer12 != nullptr);
-
-	auto cpuHandle = ((const Descriptor*)gpuBuffer12->GetSrvDescriptor())->GetHandleCPU();
-
-	uint32_t offset = GetSrvDescriptorOffset(type, rootIndex, srvRegister);
-
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &cpuHandle);
-}
-
-
-void CommandContext12::SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const ITexture* texture)
-{
-	Texture* texture12 = (Texture*)texture;
-	assert(texture12 != nullptr);
-
-	auto descriptor = texture12->GetSrvDescriptor().GetHandleCPU();
-
-	uint32_t offset = GetSrvDescriptorOffset(type, rootIndex, srvRegister);
-
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &descriptor);
-}
-
-
-void CommandContext12::SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IColorBuffer* colorBuffer)
-{
-	ColorBuffer* colorBuffer12 = (ColorBuffer*)colorBuffer;
-	assert(colorBuffer12 != nullptr);
-
-	// TODO: Need a UAV index parameter
-	auto descriptor = ((const Descriptor*)colorBuffer12->GetUavDescriptor(0))->GetHandleCPU();
-
-	uint32_t offset = GetUavDescriptorOffset(type, rootIndex, uavRegister);
-
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &descriptor);
-}
-
-
-void CommandContext12::SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IDepthBuffer* depthBuffer)
-{
-	// TODO: support this
-	assert(false);
-}
-
-
-void CommandContext12::SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IGpuBuffer* gpuBuffer)
-{
-	GpuBuffer* gpuBuffer12 = (GpuBuffer*)gpuBuffer;
-	assert(gpuBuffer12 != nullptr);
-
-	auto cpuHandle = ((const Descriptor*)gpuBuffer12->GetUavDescriptor())->GetHandleCPU();
-
-	uint32_t offset = GetUavDescriptorOffset(type, rootIndex, uavRegister);
-
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &cpuHandle);
-}
-
-
-void CommandContext12::SetCBV(CommandListType type, uint32_t rootIndex, uint32_t cbvRegister, const IGpuBuffer* gpuBuffer)
-{
-	GpuBuffer* gpuBuffer12 = (GpuBuffer*)gpuBuffer;
-	assert(gpuBuffer12 != nullptr);
-
-	auto cpuHandle = ((const Descriptor*)gpuBuffer12->GetCbvDescriptor())->GetHandleCPU();
-
-	uint32_t offset = GetCbvDescriptorOffset(type, rootIndex, cbvRegister);
-
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &cpuHandle);
-}
-
-
-void CommandContext12::SetSampler(CommandListType type, uint32_t rootIndex, uint32_t samplerRegister, const ISampler* sampler)
-{
-	Sampler* sampler12 = (Sampler*)sampler;
-
-	auto cpuHandle = ((const Descriptor*)sampler->GetDescriptor())->GetHandleCPU();
-
-	uint32_t offset = GetSamplerDescriptorOffset(type, rootIndex, samplerRegister);
-
-	// TODO: This is probably wrong for samplers
-	SetDynamicDescriptors_Internal(type, rootIndex, offset, 1, &cpuHandle);
-}
-
-
 void CommandContext12::SetIndexBuffer(const IGpuBuffer* gpuBuffer)
 {
 	const GpuBuffer* gpuBuffer12 = (const GpuBuffer*)gpuBuffer;
@@ -1201,8 +1085,6 @@ void CommandContext12::DrawInstanced(uint32_t vertexCountPerInstance, uint32_t i
 	uint32_t startVertexLocation, uint32_t startInstanceLocation)
 {
 	FlushResourceBarriers();
-	m_dynamicViewDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
-	m_dynamicSamplerDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
 	m_commandList->DrawInstanced(vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation);
 }
 
@@ -1211,8 +1093,6 @@ void CommandContext12::DrawIndexedInstanced(uint32_t indexCountPerInstance, uint
 	int32_t baseVertexLocation, uint32_t startInstanceLocation)
 {
 	FlushResourceBarriers();
-	m_dynamicViewDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
-	m_dynamicSamplerDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
 	m_commandList->DrawIndexedInstanced(indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation);
 }
 
@@ -1226,8 +1106,6 @@ void CommandContext12::DrawIndirect(const IGpuBuffer* argumentBuffer, uint64_t a
 	assert(argumentBuffer12 != nullptr);
 
 	FlushResourceBarriers();
-	m_dynamicViewDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
-	m_dynamicSamplerDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
 	m_commandList->ExecuteIndirect(m_drawIndirectSignature, 1, argumentBuffer12->GetResource(), argumentBufferOffset, nullptr, 0);
 }
 
@@ -1241,8 +1119,6 @@ void CommandContext12::DrawIndexedIndirect(const IGpuBuffer* argumentBuffer, uin
 	assert(argumentBuffer12 != nullptr);
 
 	FlushResourceBarriers();
-	m_dynamicViewDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
-	m_dynamicSamplerDescriptorHeap.CommitGraphicsRootDescriptorTables(m_commandList);
 	m_commandList->ExecuteIndirect(m_drawIndexedIndirectSignature, 1, argumentBuffer12->GetResource(), argumentBufferOffset, nullptr, 0);
 }
 
@@ -1300,8 +1176,6 @@ void CommandContext12::Resolve(const IColorBuffer* srcBuffer, const IColorBuffer
 void CommandContext12::Dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ)
 {
 	FlushResourceBarriers();
-	m_dynamicViewDescriptorHeap.CommitComputeRootDescriptorTables(m_commandList);
-	m_dynamicSamplerDescriptorHeap.CommitComputeRootDescriptorTables(m_commandList);
 	m_commandList->Dispatch(groupCountX, groupCountY, groupCountZ);
 }
 
@@ -1338,8 +1212,6 @@ void CommandContext12::DispatchIndirect(const IGpuBuffer* argumentBuffer, uint64
 	assert(argumentBuffer12 != nullptr);
 
 	FlushResourceBarriers();
-	m_dynamicViewDescriptorHeap.CommitComputeRootDescriptorTables(m_commandList);
-	m_dynamicSamplerDescriptorHeap.CommitComputeRootDescriptorTables(m_commandList);
 	m_commandList->ExecuteIndirect(m_dispatchIndirectSignature, 1, argumentBuffer12->GetResource(), argumentBufferOffset, nullptr, 0);
 }
 
@@ -1511,19 +1383,6 @@ void CommandContext12::SetDescriptors_Internal(CommandListType type, uint32_t ro
 		{
 			m_commandList->SetComputeRootConstantBufferView(rootIndex, gpuFinalAddress);
 		}
-	}
-}
-
-
-void CommandContext12::SetDynamicDescriptors_Internal(CommandListType type, uint32_t rootIndex, uint32_t offset, uint32_t numDescriptors, const D3D12_CPU_DESCRIPTOR_HANDLE handles[])
-{
-	if (type == CommandListType::Graphics)
-	{
-		m_dynamicViewDescriptorHeap.SetGraphicsDescriptorHandles(rootIndex, offset, numDescriptors, handles);
-	}
-	else
-	{
-		m_dynamicViewDescriptorHeap.SetComputeDescriptorHandles(rootIndex, offset, numDescriptors, handles);
 	}
 }
 

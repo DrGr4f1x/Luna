@@ -10,8 +10,6 @@
 
 #pragma once
 
-#define APP_DYNAMIC_DESCRIPTORS 0
-
 #include "Application.h"
 #include "CameraController.h"
 

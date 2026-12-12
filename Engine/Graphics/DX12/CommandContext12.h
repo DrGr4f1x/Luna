@@ -12,7 +12,6 @@
 
 #include "Graphics\CommandContext.h"
 #include "Graphics\DX12\DirectXCommon.h"
-#include "Graphics\DX12\DynamicDescriptorHeap12.h"
 #include "Graphics\DX12\LinearAllocator12.h"
 
 
@@ -30,6 +29,8 @@ class DescriptorSetHandleType;
 
 namespace Luna::DX12
 {
+
+class RootSignature;
 
 class CommandContext12 final : public ICommandContext
 {
@@ -122,23 +123,6 @@ public:
 	void SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet) override;
 	void SetResources(CommandListType type, ResourceSet& resourceSet) override;
 
-	// Dynamic SRVs, using DynamicDescriptorHeap
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IColorBuffer* colorBuffer) override;
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IDepthBuffer* depthBuffer, bool depthSrv) override;
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const IGpuBuffer* gpuBuffer) override;
-	void SetSRV(CommandListType type, uint32_t rootIndex, uint32_t srvRegister, const ITexture* texture) override;
-
-	// Dynamic UAVs, using DynamicDescriptorHeap
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IColorBuffer* colorBuffer) override;
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IDepthBuffer* depthBuffer) override;
-	void SetUAV(CommandListType type, uint32_t rootIndex, uint32_t uavRegister, const IGpuBuffer* gpuBuffer) override;
-
-	// Dynamic CBV, using DynamicDescriptorHeap
-	void SetCBV(CommandListType type, uint32_t rootIndex, uint32_t cbvRegister, const IGpuBuffer* gpuBuffer) override;
-
-	// Dynamic sampler, using DynamicDescriptorHeap
-	void SetSampler(CommandListType type, uint32_t rootIndex, uint32_t samplerRegister, const ISampler* sampler) override;
-
 	void SetIndexBuffer(const IGpuBuffer* gpuBuffer) override;
 	void SetVertexBuffer(uint32_t slot, const IGpuBuffer* gpuBuffer) override;
 	void SetDynamicVertexBuffer(uint32_t slot, size_t numVertices, size_t vertexStride, DynAlloc dynAlloc) override;
@@ -178,7 +162,6 @@ protected:
 	void InitializeTexture_Internal(ITexture* destTexture, const TextureInitializer& texInit) override;
 	void BuildAccelerationStructure_Internal(const RayTracingBuildInfoBase* buildInfo) override;
 	void SetDescriptors_Internal(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet);
-	void SetDynamicDescriptors_Internal(CommandListType type, uint32_t rootIndex, uint32_t offset, uint32_t numDescriptors, const D3D12_CPU_DESCRIPTOR_HANDLE handles[]);
 
 	uint32_t GetSrvDescriptorOffset(CommandListType type, uint32_t rootIndex, uint32_t descriptorRegister);
 	uint32_t GetUavDescriptorOffset(CommandListType type, uint32_t rootIndex, uint32_t descriptorRegister);
@@ -219,9 +202,6 @@ private:
 	ID3D12CommandSignature* m_drawIndirectSignature{nullptr};
 	ID3D12CommandSignature* m_drawIndexedIndirectSignature{nullptr};
 	ID3D12CommandSignature* m_dispatchIndirectSignature{nullptr};
-
-	DynamicDescriptorHeap m_dynamicViewDescriptorHeap;
-	DynamicDescriptorHeap m_dynamicSamplerDescriptorHeap;
 
 	LinearAllocator m_cpuLinearAllocator;
 

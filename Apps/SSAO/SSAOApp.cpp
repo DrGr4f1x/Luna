@@ -101,19 +101,12 @@ void SSAOApp::Render()
 
 		context.SetRootCBV(0, m_sceneConstantBuffer);
 
-#if !APP_DYNAMIC_DESCRIPTORS
 		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
-#endif
 
 		uint32_t numMeshes = (uint32_t)m_model->meshes.size();
 		for (uint32_t i = 0; i < numMeshes; ++i)
 		{
-#if APP_DYNAMIC_DESCRIPTORS
-			context.SetSRV(1, 0, m_model->materials[i].diffuseTexture);
-#else
 			context.SetDescriptors(1, m_sceneDescriptorSets[i]);
-#endif // APP_DYNAMIC_DESCRIPTORS
-
 			m_model->meshes[i]->Render(context);
 		}
 
@@ -135,16 +128,7 @@ void SSAOApp::Render()
 		context.SetRootSignature(m_ssaoRootSignature);
 		context.SetGraphicsPipeline(m_ssaoPipeline);
 
-#if APP_DYNAMIC_DESCRIPTORS
-		context.SetSRV(0, 0, m_positionBuffer);
-		context.SetSRV(0, 1, m_depthBuffer);
-		context.SetSRV(0, 2, m_normalBuffer);
-		context.SetSRV(0, 3, m_noiseTexture);
-		context.SetCBV(0, 0, m_ssaoKernelConstantBuffer);
-		context.SetCBV(0, 1, m_ssaoConstantBuffer);
-#else
 		context.SetDescriptors(0, m_ssaoDescriptorSet);
-#endif // APP_DYNAMIC_DESCRIPTORS
 
 		context.Draw(3);
 
@@ -164,11 +148,7 @@ void SSAOApp::Render()
 		context.SetRootSignature(m_ssaoBlurRootSignature);
 		context.SetGraphicsPipeline(m_ssaoBlurPipeline);
 
-#if APP_DYNAMIC_DESCRIPTORS
-		context.SetSRV(0, 0, m_ssaoRenderTarget);
-#else
 		context.SetDescriptors(0, m_ssaoBlurDescriptorSet);
-#endif // APP_DYNAMIC_DESCRIPTORS
 
 		context.Draw(3);
 
@@ -189,16 +169,7 @@ void SSAOApp::Render()
 		context.SetRootSignature(m_compositionRootSignature);
 		context.SetGraphicsPipeline(m_compositionPipeline);
 
-#if APP_DYNAMIC_DESCRIPTORS
-		context.SetSRV(0, 0, m_positionBuffer);
-		context.SetSRV(0, 1, m_normalBuffer);
-		context.SetSRV(0, 2, m_albedoBuffer);
-		context.SetSRV(0, 3, m_ssaoRenderTarget);
-		context.SetSRV(0, 4, m_ssaoBlurRenderTarget);
-		context.SetCBV(0, 0, m_compositionConstantBuffer);
-#else
 		context.SetDescriptors(0, m_compositionDescriptorSet);
-#endif // APP_DYNAMIC_DESCRIPTORS
 
 		context.Draw(3);
 	}
@@ -249,9 +220,7 @@ void SSAOApp::CreateWindowSizeDependentResources()
 
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 
-#if !APP_DYNAMIC_DESCRIPTORS
 	InitDescriptorSets();
-#endif // !APP_DYNAMIC_DESCRIPTORS
 }
 
 
@@ -475,7 +444,6 @@ void SSAOApp::InitNoiseTexture()
 }
 
 
-#if !APP_DYNAMIC_DESCRIPTORS
 void SSAOApp::InitDescriptorSets()
 {
 	for (uint32_t i = 0; i < (uint32_t)m_model->materials.size(); ++i)
@@ -502,7 +470,6 @@ void SSAOApp::InitDescriptorSets()
 		  m_ssaoBlurRenderTarget,
 		  m_compositionConstantBuffer });
 }
-#endif // !APP_DYNAMIC_DESCRIPTORS
 
 
 void SSAOApp::LoadAssets()

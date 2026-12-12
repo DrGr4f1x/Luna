@@ -286,7 +286,6 @@ DeviceManager::~DeviceManager()
 	assert(m_deferredResources.empty());
 
 	Shader::DestroyAll();
-	DynamicDescriptorHeap::DestroyAll();
 	LinearAllocator::DestroyAll();
 
 	extern Luna::IDeviceManager* g_deviceManager;

@@ -10,8 +10,6 @@
 
 #pragma once
 
-#define APP_DYNAMIC_DESCRIPTORS 0
-
 #include "Application.h"
 #include "CameraController.h"
 
@@ -41,9 +39,7 @@ protected:
 	void InitConstantBuffers();
 	void InitNoiseTexture();
 
-#if !APP_DYNAMIC_DESCRIPTORS
 	void InitDescriptorSets();
-#endif // !APP_DYNAMIC_DESCRIPTORS
 
 	void LoadAssets();
 
@@ -130,13 +126,11 @@ protected:
 	Luna::GpuBufferPtr m_ssaoKernelConstantBuffer;
 	Luna::GpuBufferPtr m_ssaoConstantBuffer;
 
-#if !APP_DYNAMIC_DESCRIPTORS
 	// Descriptor sets
 	std::vector<Luna::DescriptorSetPtr> m_sceneDescriptorSets;
 	Luna::DescriptorSetPtr m_ssaoDescriptorSet;
 	Luna::DescriptorSetPtr m_ssaoBlurDescriptorSet;
 	Luna::DescriptorSetPtr m_compositionDescriptorSet;
-#endif // !APP_DYNAMIC_DESCRIPTORS
 
 	// Noise texture
 	Luna::TexturePtr m_noiseTexture;

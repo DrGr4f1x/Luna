@@ -45,7 +45,6 @@
     <ClCompile Include="Graphics\DX12\DescriptorSet12.cpp" />
     <ClCompile Include="Graphics\DX12\Device12.cpp" />
     <ClCompile Include="Graphics\DX12\DeviceCaps12.cpp" />
-    <ClCompile Include="Graphics\DX12\DynamicDescriptorHeap12.cpp" />
     <ClCompile Include="Graphics\DX12\CommandAllocatorPool12.cpp" />
     <ClCompile Include="Graphics\DX12\CommandContext12.cpp" />
     <ClCompile Include="Graphics\DX12\DeviceManager12.cpp" />
@@ -83,7 +82,6 @@
     <ClCompile Include="Graphics\Vulkan\DescriptorSetVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\DescriptorVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\DeviceVK.cpp" />
-    <ClCompile Include="Graphics\Vulkan\DynamicDescriptorHeapVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\GpuBufferVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\LinearAllocatorVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\CommandBufferPoolVK.cpp" />
@@ -159,7 +157,6 @@
     <ClInclude Include="Graphics\DX12\DescriptorSet12.h" />
     <ClInclude Include="Graphics\DX12\Device12.h" />
     <ClInclude Include="Graphics\DX12\DeviceCaps12.h" />
-    <ClInclude Include="Graphics\DX12\DynamicDescriptorHeap12.h" />
     <ClInclude Include="Graphics\DX12\CommandAllocatorPool12.h" />
     <ClInclude Include="Graphics\DX12\CommandContext12.h" />
     <ClInclude Include="Graphics\DX12\DeviceManager12.h" />
@@ -213,7 +210,6 @@
     <ClInclude Include="Graphics\Vulkan\DescriptorSetVK.h" />
     <ClInclude Include="Graphics\Vulkan\DescriptorVK.h" />
     <ClInclude Include="Graphics\Vulkan\DeviceVK.h" />
-    <ClInclude Include="Graphics\Vulkan\DynamicDescriptorHeapVK.h" />
     <ClInclude Include="Graphics\Vulkan\GpuBufferVK.h" />
     <ClInclude Include="Graphics\Vulkan\HashVK.h" />
     <ClInclude Include="Graphics\Vulkan\LinearAllocatorVK.h" />

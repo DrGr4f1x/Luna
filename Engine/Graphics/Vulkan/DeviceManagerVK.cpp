@@ -132,8 +132,6 @@ DeviceManager::~DeviceManager()
 	ReleaseDeferredResources();
 	assert(m_deferredResources.empty());
 
-	DynamicDescriptorBuffer::DestroyAll();
-
 	LinearAllocator::DestroyAll();
 
 	extern Luna::IDeviceManager* g_deviceManager;

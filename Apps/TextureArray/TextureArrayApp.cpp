@@ -104,15 +104,11 @@ void TextureArrayApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
+	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+
 	// Bind descriptor sets
 	context.SetRootCBV(0, m_constantBuffer);
-
-#if APP_DYNAMIC_DESCRIPTORS
-	context.SetSRV(1, 0, m_texture);
-#else
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
 	context.SetDescriptors(1, m_srvDescriptorSet);
-#endif
 
 	context.SetPrimitiveTopology(PrimitiveTopology::TriangleList);
 	context.SetVertexBuffer(0, m_vertexBuffer);
@@ -137,10 +133,7 @@ void TextureArrayApp::CreateDeviceDependentResources()
 	// We have to load the texture first, so we know how many array slices there are
 	LoadAssets();
 	InitConstantBuffer();
-
-#if !APP_DYNAMIC_DESCRIPTORS
 	InitDescriptorSet();
-#endif
 }
 
 
@@ -240,12 +233,10 @@ void TextureArrayApp::InitConstantBuffer()
 }
 
 
-#if !APP_DYNAMIC_DESCRIPTORS
 void TextureArrayApp::InitDescriptorSet()
 {
 	m_srvDescriptorSet = m_rootSignature->CreateDescriptorSet(1, m_texture);
 }
-#endif
 
 
 void TextureArrayApp::UpdateConstantBuffer()
