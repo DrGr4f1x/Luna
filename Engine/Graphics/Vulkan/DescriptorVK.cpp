@@ -348,7 +348,7 @@ void Descriptor::ReadBufferDescriptorForBuffer(VkDevice device, size_t descripto
 		.sType		= VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT,
 		.address	= bufferAddress,
 		.range		= bufferSize,
-		.format		= VK_FORMAT_UNDEFINED
+		.format		= format // Only for texel buffers
 	};
 
 	VkDescriptorGetInfoEXT descriptorGetInfo{

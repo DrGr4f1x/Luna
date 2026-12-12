@@ -1017,8 +1017,8 @@ VkSpirvResourceTypeFlagBitsEXT GetSpirvResourceType(DescriptorType descriptorTyp
 	case StructuredBufferUAV:			return VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT; break;
 	case RawBufferSRV:					return VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT; break;
 	case RawBufferUAV:					return VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT; break;
-	case TypedBufferSRV:				return VK_SPIRV_RESOURCE_TYPE_READ_ONLY_STORAGE_BUFFER_BIT_EXT; break;
-	case TypedBufferUAV:				return VK_SPIRV_RESOURCE_TYPE_READ_WRITE_STORAGE_BUFFER_BIT_EXT; break;
+	case TypedBufferSRV:				return VK_SPIRV_RESOURCE_TYPE_SAMPLED_IMAGE_BIT_EXT; break;
+	case TypedBufferUAV:				return VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT; break;
 	case RayTracingAccelStruct:			return VK_SPIRV_RESOURCE_TYPE_ACCELERATION_STRUCTURE_BIT_EXT; break;
 	case PushConstants:					return VK_SPIRV_RESOURCE_TYPE_UNIFORM_BUFFER_BIT_EXT; break;
 	case SamplerFeedbackTextureUAV:		return VK_SPIRV_RESOURCE_TYPE_READ_WRITE_IMAGE_BIT_EXT; break;
