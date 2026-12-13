@@ -205,10 +205,10 @@ void Texture3dApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
-	// Bind descriptor sets
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
-	context.SetDescriptors(0, m_cbvDescriptorSet);
-	context.SetDescriptors(1, m_srvDescriptorSet);
+	// Bind descriptor tables
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
+	context.SetDescriptorTable(0, m_cbvTable);
+	context.SetDescriptorTable(1, m_srvTable);
 
 	context.SetVertexBuffer(0, m_vertexBuffer);
 	context.SetIndexBuffer(m_indexBuffer);
@@ -248,7 +248,7 @@ void Texture3dApp::CreateDeviceDependentResources()
 	m_constantBuffer = CreateConstantBuffer("Constant Buffer", 1, sizeof(Constants));
 
 	InitTexture();
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -373,10 +373,10 @@ void Texture3dApp::InitTexture()
 }
 
 
-void Texture3dApp::InitDescriptorSets()
+void Texture3dApp::InitDescriptors()
 {
-	m_cbvDescriptorSet = m_rootSignature->CreateDescriptorSet(0, m_constantBuffer);
-	m_srvDescriptorSet = m_rootSignature->CreateDescriptorSet(1, m_texture);
+	m_cbvTable = AllocateDescriptorTable(m_rootSignature, 0, { m_constantBuffer });
+	m_srvTable = AllocateDescriptorTable(m_rootSignature, 1, { m_texture });
 }
 
 

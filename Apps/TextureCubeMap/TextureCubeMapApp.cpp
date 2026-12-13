@@ -106,11 +106,10 @@ void TextureCubeMapApp::Render()
 		context.SetRootSignature(m_skyboxRootSignature);
 		context.SetGraphicsPipeline(m_skyboxPipeline);
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
-
 		// Bind descriptors
 		context.SetRootCBV(0, m_vsSkyboxConstantBuffer);
-		context.SetDescriptors(1, m_skyBoxSrvDescriptorSet);
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
+		context.SetDescriptorTable(1, m_skyBoxSrvTable);
 
 		m_skyboxModel->Render(context);
 	}
@@ -125,7 +124,7 @@ void TextureCubeMapApp::Render()
 
 		// Bind descriptors
 		context.SetRootCBV(0, m_vsModelConstantBuffer);
-		context.SetDescriptors(1, m_modelCbvSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_modelCbvSrvTable);
 
 		model->Render(context);
 	}
@@ -151,7 +150,7 @@ void TextureCubeMapApp::CreateDeviceDependentResources()
 	m_psModelConstantBuffer = CreateConstantBuffer("PS Model Constant Buffer", 1, sizeof(PSConstants));
 
 	LoadAssets();
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -251,11 +250,11 @@ void TextureCubeMapApp::InitPipelines()
 }
 
 
-void TextureCubeMapApp::InitDescriptorSets()
+void TextureCubeMapApp::InitDescriptors()
 {
-	m_skyBoxSrvDescriptorSet = m_skyboxRootSignature->CreateDescriptorSet(1, m_skyboxTex);
-	m_modelCbvSrvDescriptorSet = m_modelRootSignature->CreateDescriptorSet(1,
-		{ m_psModelConstantBuffer, 
+	m_skyBoxSrvTable = AllocateDescriptorTable(m_skyboxRootSignature, 1, { m_skyboxTex });
+	m_modelCbvSrvTable = AllocateDescriptorTable(m_modelRootSignature, 1,
+		{ m_psModelConstantBuffer,
 		  m_skyboxTex });
 }
 

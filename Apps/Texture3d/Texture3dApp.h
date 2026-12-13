@@ -35,7 +35,7 @@ protected:
 	void InitRootSignature();
 	void InitPipeline();
 	void InitTexture();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -62,8 +62,9 @@ protected:
 	Constants m_constants{};
 	Luna::GpuBufferPtr m_constantBuffer;
 
-	Luna::DescriptorSetPtr m_cbvDescriptorSet;
-	Luna::DescriptorSetPtr m_srvDescriptorSet;
+
+	Luna::DescriptorHandle m_cbvTable;
+	Luna::DescriptorHandle m_srvTable;
 
 	Luna::GpuBufferPtr m_vertexBuffer;
 	Luna::GpuBufferPtr m_indexBuffer;

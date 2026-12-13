@@ -35,7 +35,7 @@ protected:
 
 	void InitRootSignature();
 	void InitPipelines();
-	void InitDescriptorSet();
+	void InitDescriptors();
 
 	void UpdateConstantBuffers();
 
@@ -76,7 +76,7 @@ protected:
 	Luna::GpuBufferPtr m_vsModelConstantBuffer;
 	Luna::GpuBufferPtr m_psConstantBuffer;
 
-	Luna::DescriptorSetPtr m_psCbvSrvDescriptorSet;
+	Luna::DescriptorHandle m_psCbvSrvTable;
 
 	Luna::TexturePtr m_skyboxTex;
 	Luna::ModelPtr m_skyboxModel;
