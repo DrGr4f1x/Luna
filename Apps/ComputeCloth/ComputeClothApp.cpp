@@ -86,7 +86,7 @@ void ComputeClothApp::Render()
 		uint32_t readIndex = 0;
 		uint32_t writeIndex = 1;
 
-		computeContext.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		computeContext.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 		const uint32_t iterations = 64;
 		for (uint32_t j = 0; j < iterations; ++j)
@@ -96,11 +96,11 @@ void ComputeClothApp::Render()
 
 			if (j == iterations - 1)
 			{
-				computeContext.SetDescriptors(0, m_computeNormalDescriptorSet);
+				computeContext.SetDescriptorTable(0, m_computeNormalTable);
 			}
 			else
 			{
-				computeContext.SetDescriptors(0, m_computeDescriptorSet[readIndex]);
+				computeContext.SetDescriptorTable(0, m_computeTable[readIndex]);
 			}
 
 			computeContext.Dispatch2D(m_gridSize[0], m_gridSize[1]);
@@ -141,7 +141,7 @@ void ComputeClothApp::Render()
 		context.SetGraphicsPipeline(m_clothPipeline);
 
 		context.SetRootCBV(0, m_vsConstantBuffer);
-		context.SetDescriptors(1, m_clothSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_clothSrvTable);
 
 		context.SetIndexBuffer(m_clothIndexBuffer);
 		context.SetVertexBuffer(0, m_clothBuffer[0]);
@@ -180,7 +180,7 @@ void ComputeClothApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -425,21 +425,21 @@ void ComputeClothApp::InitCloth()
 }
 
 
-void ComputeClothApp::InitDescriptorSets()
+void ComputeClothApp::InitDescriptors()
 {
-	m_clothSrvDescriptorSet = m_clothRootSignature->CreateDescriptorSet(1, m_texture);
+	m_clothSrvTable = AllocateDescriptorTable(m_clothRootSignature, 1, { m_texture });
 
-	m_computeDescriptorSet[0] = m_computeRootSignature->CreateDescriptorSet(0,
+	m_computeTable[0] = AllocateDescriptorTable(m_computeRootSignature, 0,
 		{ m_clothBuffer[0],
 		  m_clothBuffer[1],
 		  m_csConstantBuffer });
 
-	m_computeDescriptorSet[1] = m_computeRootSignature->CreateDescriptorSet(0,
+	m_computeTable[1] = AllocateDescriptorTable(m_computeRootSignature, 0,
 		{ m_clothBuffer[1],
 		  m_clothBuffer[0],
 		  m_csConstantBuffer });
 
-	m_computeNormalDescriptorSet = m_computeRootSignature->CreateDescriptorSet(0,
+	m_computeNormalTable = AllocateDescriptorTable(m_computeRootSignature, 0,
 		{ m_clothBuffer[1],
 		  m_clothBuffer[0],
 		  m_csNormalConstantBuffer });

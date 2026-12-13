@@ -35,7 +35,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitParticles();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateConstantBuffers();
 
@@ -83,9 +83,9 @@ protected:
 	Luna::TexturePtr m_colorTexture;
 	Luna::TexturePtr m_gradientTexture;
 
-	Luna::DescriptorSetPtr m_computeUavCbvDescriptorSet;
-	Luna::DescriptorSetPtr m_graphicsSrvCbvDescriptorSet;
-	Luna::DescriptorSetPtr m_graphicsSrvDescriptorSet;
+	Luna::DescriptorHandle m_computeUavCbvTable;
+	Luna::DescriptorHandle m_graphicsSrvCbvTable;
+	Luna::DescriptorHandle m_graphicsSrvTable;
 
 	bool m_animate{ true };
 	float m_animStart{ 20.0f };

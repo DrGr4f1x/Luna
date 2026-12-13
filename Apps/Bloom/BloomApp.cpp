@@ -119,9 +119,9 @@ void BloomApp::Render()
 			context.SetRootSignature(m_blurRootSignature);
 			context.SetGraphicsPipeline(m_blurVertPipeline);
 
-			context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+			context.SetDescriptorHeaps(GetResourceDescriptors());
 
-			context.SetDescriptors(0, m_blurVertDescriptorSet);
+			context.SetDescriptorTable(0, GetResourceDescriptors()->GetHandle(m_blurVertTableIndex));
 
 			context.Draw(3);
 
@@ -146,7 +146,7 @@ void BloomApp::Render()
 
 	context.SetViewportAndScissor(0u, 0u, GetWindowWidth(), GetWindowHeight());
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors());
 
 	// Skybox
 	{
@@ -156,7 +156,7 @@ void BloomApp::Render()
 		context.SetGraphicsPipeline(m_skyboxPipeline);
 
 		context.SetRootCBV(0, m_skyboxConstantBuffer);
-		context.SetDescriptors(1, m_skyBoxSrvDescriptorSet);
+		context.SetDescriptorTable(1, GetResourceDescriptors()->GetHandle(m_skyboxSrvIndex));
 
 		// Render skybox model
 		m_skyboxModel->Render(context);
@@ -182,7 +182,7 @@ void BloomApp::Render()
 		context.SetRootSignature(m_blurRootSignature);
 		context.SetGraphicsPipeline(m_blurHorizPipeline);
 
-		context.SetDescriptors(0, m_blurHorizDescriptorSet);
+		context.SetDescriptorTable(0, GetResourceDescriptors()->GetHandle(m_blurHorizTableIndex));
 
 		context.Draw(3);
 	}
@@ -218,7 +218,7 @@ void BloomApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -432,18 +432,21 @@ void BloomApp::InitConstantBuffers()
 }
 
 
-void BloomApp::InitDescriptorSets()
+void BloomApp::InitDescriptors()
 {
-	m_skyBoxSrvDescriptorSet = m_skyboxRootSignature->CreateDescriptorSet(1, m_skyboxTexture);
-	m_skyBoxSrvDescriptorSet->SetSRV(0, m_skyboxTexture);
+	auto descriptors = GetResourceDescriptors();
 
-	m_blurHorizDescriptorSet = m_blurRootSignature->CreateDescriptorSet(0, 
-		{ m_offscreenColorBuffer[1],
-		  m_blurHorizConstantBuffer });
+	m_skyboxSrvIndex = descriptors->Allocate();
+	descriptors->SetSRV(m_skyboxSrvIndex, m_skyboxTexture);
 
-	m_blurVertDescriptorSet = m_blurRootSignature->CreateDescriptorSet(0,
-		{ m_offscreenColorBuffer[0],
-		  m_blurVertConstantBuffer });
+	// The blur table is { TextureSRV, ConstantBuffer }
+	m_blurHorizTableIndex = descriptors->AllocateTable(m_blurRootSignature, 0);
+	descriptors->SetSRV(m_blurHorizTableIndex, m_offscreenColorBuffer[1]);
+	descriptors->SetCBV(m_blurHorizTableIndex + 1, m_blurHorizConstantBuffer);
+
+	m_blurVertTableIndex = descriptors->AllocateTable(m_blurRootSignature, 0);
+	descriptors->SetSRV(m_blurVertTableIndex, m_offscreenColorBuffer[0]);
+	descriptors->SetCBV(m_blurVertTableIndex + 1, m_blurVertConstantBuffer);
 }
 
 

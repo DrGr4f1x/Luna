@@ -34,7 +34,6 @@ void FrustumVisualizer::Render(GraphicsContext& context)
 	
 	// TODO: support SetConstantBuffer, either with push descriptors or DynamicDescriptorHeap
 	context.SetRootCBV(0, m_constantBuffer);
-	//context.SetDescriptors(0, m_descriptorSet);
 
 	context.SetMeshletPipeline(m_pipeline);
 
@@ -64,7 +63,7 @@ void FrustumVisualizer::CreateDeviceDependentResources(IDevice* device)
 			.name			= "FrustumVisualizer Root Signature",
 			.rootParameters	= {	RootCBV(0, ShaderStage::Mesh) }
 		};
-		m_rootSignature = device->CreateRootSignature(m_application->GetDefaultDescriptorHeap(), desc);
+		m_rootSignature = device->CreateRootSignature(desc);
 	}
 
 	// Constant buffer
@@ -78,12 +77,6 @@ void FrustumVisualizer::CreateDeviceDependentResources(IDevice* device)
 		};
 		m_constantBuffer = device->CreateGpuBuffer(desc);
 	}
-
-	// Descriptor set
-	/*{
-		m_descriptorSet = m_rootSignature->CreateDescriptorSet(0);
-		m_descriptorSet->SetCBV(0, m_constantBuffer);
-	}*/
 }
 
 

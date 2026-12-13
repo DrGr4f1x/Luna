@@ -76,12 +76,12 @@ protected:
 	void InitRootSignatures();
 	void InitGraphicsPipeline();
 	void InitComputePipeline();
-	void InitTexturesAndDescriptorSets();
+	void InitTexturesAndDescriptors();
 
 	void AsyncThreadProc();
 	void TerminateThread();
 
-	Luna::DescriptorSetPtr GetDescriptorSet(Luna::ColorBufferPtr& texture, bool uavSet = false);
+	Luna::DescriptorHandle GetDescriptorTable(Luna::ColorBufferPtr& texture, bool uavTable = false);
 
 protected:
 
@@ -98,9 +98,9 @@ protected:
 	Luna::ColorBufferPtr m_currentRenderTexture;
 	uint64_t m_lastRenderTextureUse{ 0 };
 
-	// Descriptor sets
-	std::unordered_map<Luna::ColorBufferPtr, Luna::DescriptorSetPtr> m_srvDescriptorSets;
-	std::unordered_map<Luna::ColorBufferPtr, Luna::DescriptorSetPtr> m_uavDescriptorSets;
+	// Descriptor tables
+	std::unordered_map<Luna::ColorBufferPtr, Luna::DescriptorHandle> m_srvTables;
+	std::unordered_map<Luna::ColorBufferPtr, Luna::DescriptorHandle> m_uavTables;
 
 	// Async compute thread
 	std::thread m_asyncWorkerThread;

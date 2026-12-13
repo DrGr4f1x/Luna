@@ -34,7 +34,7 @@ protected:
 
 	void InitRootSignatures();
 	void InitPipelines();
-	void InitDescriptorSets();
+	void InitDescriptors();
 	void InitParticles();
 
 	void LoadAssets();
@@ -80,10 +80,10 @@ protected:
 
 	Luna::GpuBufferPtr m_particleBuffer;
 
-	Luna::DescriptorSetPtr m_graphicsVsCbvSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_graphicsGsCbvDescriptorSet;
-	Luna::DescriptorSetPtr m_graphicsPsSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_computeCbvUavDescriptorSet;
+	Luna::DescriptorHandle m_graphicsVsCbvSrvTable;
+	Luna::DescriptorHandle m_graphicsGsCbvTable;
+	Luna::DescriptorHandle m_graphicsPsSrvTable;
+	Luna::DescriptorHandle m_computeCbvUavTable;
 
 	Luna::TexturePtr m_gradientTexture;
 	Luna::TexturePtr m_colorTexture;

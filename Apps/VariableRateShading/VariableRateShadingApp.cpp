@@ -123,13 +123,12 @@ void VariableRateShadingApp::Render()
 	context.SetVertexBuffer(0, m_vertexBuffer);
 
 	context.SetRootCBV(0, m_sceneConstantBuffer);
-	context.SetSRV(2, 2, m_shadowDepthBuffer);
+	context.SetDescriptorTable(2, m_shadowSrvTable);
 
 	for (int i = 0; i < _countof(SampleAssets::s_draws); ++i)
 	{
 		const SampleAssets::DrawParameters& drawArgs = SampleAssets::s_draws[i];
-		context.SetSRV(1, 0, m_textures[drawArgs.diffuseTextureIndex]);
-		context.SetSRV(1, 1, m_textures[drawArgs.normalTextureIndex]);
+		context.SetDescriptorTable(1, m_drawTables[i]);
 
 		context.DrawIndexedInstanced(drawArgs.indexCount, 1, drawArgs.indexStart, drawArgs.vertexBase, 0);
 	}
@@ -163,6 +162,7 @@ void VariableRateShadingApp::CreateDeviceDependentResources()
 	InitLights();
 	LoadAssets();
 	InitRootSignatures();
+	InitDescriptors();
 
 	m_controller.RefreshFromCamera();
 	m_controller.SetCameraMode(CameraMode::ArcBall);
@@ -363,6 +363,20 @@ void VariableRateShadingApp::InitPipelines()
 	desc.rootSignature = m_shadowRootSignature;
 
 	m_shadowGraphicsPipeline = CreateGraphicsPipeline(desc);
+}
+
+
+void VariableRateShadingApp::InitDescriptors()
+{
+	m_shadowSrvTable = AllocateDescriptorTable(m_sceneRootSignature, 2, { m_shadowDepthBuffer });
+
+	// One table per draw, holding its diffuse and normal textures
+	for (const auto& drawArgs : SampleAssets::s_draws)
+	{
+		m_drawTables.push_back(AllocateDescriptorTable(m_sceneRootSignature, 1,
+			{ m_textures[drawArgs.diffuseTextureIndex],
+			  m_textures[drawArgs.normalTextureIndex] }));
+	}
 }
 
 

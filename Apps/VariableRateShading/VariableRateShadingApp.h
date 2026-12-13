@@ -40,6 +40,7 @@ protected:
 	void InitLights();
 	void InitRootSignatures();
 	void InitPipelines();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -128,6 +129,10 @@ protected:
 	std::vector<Luna::TexturePtr> m_textures;
 	Luna::TexturePtr m_glassDiffuseTexture;
 	Luna::TexturePtr m_glassNormalTexture;
+
+	// Descriptor tables
+	Luna::DescriptorHandle m_shadowSrvTable;
+	std::vector<Luna::DescriptorHandle> m_drawTables;
 
 	// Camera controller
 	Luna::CameraController m_controller{ m_camera, Math::Vector3(Math::kYUnitVector) };

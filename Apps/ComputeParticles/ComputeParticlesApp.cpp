@@ -95,9 +95,9 @@ void ComputeParticlesApp::Render()
 		computeContext.SetRootSignature(m_computeRootSignature);
 		computeContext.SetComputePipeline(m_computePipeline);
 
-		computeContext.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		computeContext.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-		computeContext.SetDescriptors(0, m_computeUavCbvDescriptorSet);
+		computeContext.SetDescriptorTable(0, m_computeUavCbvTable);
 
 		computeContext.Dispatch1D(m_particleCount, 256);
 
@@ -117,10 +117,10 @@ void ComputeParticlesApp::Render()
 
 	context.SetViewportAndScissor(0u, 0u, GetWindowWidth(), GetWindowHeight());
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-	context.SetDescriptors(0, m_graphicsSrvCbvDescriptorSet);
-	context.SetDescriptors(1, m_graphicsSrvDescriptorSet);
+	context.SetDescriptorTable(0, m_graphicsSrvCbvTable);
+	context.SetDescriptorTable(1, m_graphicsSrvTable);
 
 	context.Draw(6 * m_particleCount);
 
@@ -146,7 +146,7 @@ void ComputeParticlesApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -250,17 +250,17 @@ void ComputeParticlesApp::InitParticles()
 }
 
 
-void ComputeParticlesApp::InitDescriptorSets()
+void ComputeParticlesApp::InitDescriptors()
 {
-	m_computeUavCbvDescriptorSet = m_computeRootSignature->CreateDescriptorSet(0,
+	m_computeUavCbvTable = AllocateDescriptorTable(m_computeRootSignature, 0,
 		{ m_particleBuffer,
 		  m_csConstantBuffer });
 
-	m_graphicsSrvCbvDescriptorSet = m_graphicsRootSignature->CreateDescriptorSet(0,
+	m_graphicsSrvCbvTable = AllocateDescriptorTable(m_graphicsRootSignature, 0,
 		{ m_particleBuffer,
 		  m_vsConstantBuffer });
 
-	m_graphicsSrvDescriptorSet = m_graphicsRootSignature->CreateDescriptorSet(1, 
+	m_graphicsSrvTable = AllocateDescriptorTable(m_graphicsRootSignature, 1,
 		{ m_colorTexture,
 		  m_gradientTexture });
 }

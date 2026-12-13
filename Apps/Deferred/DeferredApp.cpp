@@ -92,15 +92,15 @@ void DeferredApp::Render()
 		context.SetRootSignature(m_gbufferRootSignature);
 		context.SetGraphicsPipeline(m_gbufferPipeline);
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 		// Render floor
 		context.SetRootCBV(0, m_gbufferConstantBuffer);
-		context.SetDescriptors(1, m_floorSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_floorSrvTable);
 		m_floorModel->Render(context);
 
 		// Render armor model instanced
-		context.SetDescriptors(1, m_armorSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_armorSrvTable);
 		m_armorModel->RenderInstanced(context, 3);
 
 		context.EndRendering();
@@ -123,7 +123,7 @@ void DeferredApp::Render()
 		context.SetRootSignature(m_lightingRootSignature);
 		context.SetGraphicsPipeline(m_lightingPipeline);
 
-		context.SetDescriptors(0, m_lightingCbvSrvDescriptorSet);
+		context.SetDescriptorTable(0, m_lightingCbvSrvTable);
 
 		context.Draw(3);
 	}
@@ -177,7 +177,7 @@ void DeferredApp::CreateWindowSizeDependentResources()
 		0.1f,
 		512.0f);
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -306,17 +306,17 @@ void DeferredApp::InitConstantBuffers()
 }
 
 
-void DeferredApp::InitDescriptorSets()
+void DeferredApp::InitDescriptors()
 {
-	m_armorSrvDescriptorSet = m_gbufferRootSignature->CreateDescriptorSet(1);
-	m_armorSrvDescriptorSet->SetSRVs(0, { m_armorColorTexture, m_armorNormalTexture });
+	UpdateDescriptorTable(m_armorSrvTable, m_gbufferRootSignature, 1, { m_armorColorTexture, m_armorNormalTexture });
 
-	m_floorSrvDescriptorSet = m_gbufferRootSignature->CreateDescriptorSet(1);
-	m_floorSrvDescriptorSet->SetSRVs(0, { m_floorColorTexture, m_floorNormalTexture });
+	UpdateDescriptorTable(m_floorSrvTable, m_gbufferRootSignature, 1, { m_floorColorTexture, m_floorNormalTexture });
 
-	m_lightingCbvSrvDescriptorSet = m_lightingRootSignature->CreateDescriptorSet(0);
-	m_lightingCbvSrvDescriptorSet->SetSRVs(0, { m_positionBuffer, m_normalBuffer, m_albedoBuffer });
-	m_lightingCbvSrvDescriptorSet->SetCBV(0, m_lightingConstantBuffer);
+	UpdateDescriptorTable(m_lightingCbvSrvTable, m_lightingRootSignature, 0,
+		{ m_positionBuffer,
+		  m_normalBuffer,
+		  m_albedoBuffer,
+		  m_lightingConstantBuffer });
 }
 
 

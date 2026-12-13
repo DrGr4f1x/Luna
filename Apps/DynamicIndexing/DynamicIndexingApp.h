@@ -35,7 +35,7 @@ protected:
 	void InitRootSignature();
 	void InitPipeline();
 	void InitConstantBuffer();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -64,7 +64,7 @@ protected:
 
 	Luna::GpuBufferPtr m_constantBuffer;
 
-	Luna::DescriptorSetPtr m_psDescriptorSet;
+	Luna::DescriptorHandle m_psTable;
 
 	Luna::TexturePtr m_diffuseTexture;
 	std::vector<Luna::TexturePtr> m_cityMaterialTextures;

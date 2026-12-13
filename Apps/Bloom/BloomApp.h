@@ -37,7 +37,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitConstantBuffers();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -94,10 +94,10 @@ protected:
 	BlurConstants m_blurVertConstants{};
 	Luna::GpuBufferPtr m_blurVertConstantBuffer;
 
-	// Descriptor sets
-	Luna::DescriptorSetPtr m_skyBoxSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_blurHorizDescriptorSet;
-	Luna::DescriptorSetPtr m_blurVertDescriptorSet;
+	// Descriptor indices, in the application's resource descriptor pile
+	uint32_t m_skyboxSrvIndex{ Luna::IDescriptorPile::InvalidIndex };
+	uint32_t m_blurHorizTableIndex{ Luna::IDescriptorPile::InvalidIndex };
+	uint32_t m_blurVertTableIndex{ Luna::IDescriptorPile::InvalidIndex };
 
 	// Assets
 	Luna::ModelPtr m_ufoModel;

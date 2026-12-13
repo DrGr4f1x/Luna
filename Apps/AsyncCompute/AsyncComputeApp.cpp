@@ -101,12 +101,12 @@ void AsyncComputeApp::Render()
 
 		context.SetViewportAndScissor(0u, 0u, GetWindowWidth(), GetWindowHeight());
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 		context.SetRootSignature(m_graphicsRootSignature);
 		context.SetGraphicsPipeline(m_graphicsPipeline);
 
-		context.SetDescriptors(0, GetDescriptorSet(m_currentRenderTexture));
+		context.SetDescriptorTable(0, GetDescriptorTable(m_currentRenderTexture));
 
 		context.Draw(3);
 
@@ -125,7 +125,7 @@ void AsyncComputeApp::CreateDeviceDependentResources()
 	// Create any resources that depend on the device, but not the window size
 	InitRootSignatures();
 	InitComputePipeline();
-	InitTexturesAndDescriptorSets();
+	InitTexturesAndDescriptors();
 
 	m_graphicsQueue = m_deviceManager->GetQueue(QueueType::Graphics);
 	m_computeQueue = m_deviceManager->GetQueue(QueueType::Compute);
@@ -205,7 +205,7 @@ void AsyncComputeApp::InitComputePipeline()
 }
 
 
-void AsyncComputeApp::InitTexturesAndDescriptorSets()
+void AsyncComputeApp::InitTexturesAndDescriptors()
 {
 	ColorBufferDesc textureDesc{
 		.width				= 512,
@@ -222,11 +222,11 @@ void AsyncComputeApp::InitTexturesAndDescriptorSets()
 		auto colorBuffer = CreateColorBuffer(textureDesc);
 		m_renderToComputeQueue.Push(colorBuffer, 0);
 
-		auto srvDescriptorSet = m_graphicsRootSignature->CreateDescriptorSet(0, colorBuffer);
-		m_srvDescriptorSets.insert({ colorBuffer, srvDescriptorSet });
+		auto srvTable = AllocateDescriptorTable(m_graphicsRootSignature, 0, { colorBuffer });
+		m_srvTables.insert({ colorBuffer, srvTable });
 
-		auto uavDescriptorSet = m_computeRootSignature->CreateDescriptorSet(1, colorBuffer);
-		m_uavDescriptorSets.insert({ colorBuffer, uavDescriptorSet });
+		auto uavTable = AllocateDescriptorTable(m_computeRootSignature, 1, { colorBuffer });
+		m_uavTables.insert({ colorBuffer, uavTable });
 
 		// Transition to UAV
 		auto& context = CommandContext::Begin("UAV Transition");
@@ -257,12 +257,12 @@ void AsyncComputeApp::AsyncThreadProc()
 
 		auto& context = ComputeContext::Begin("Async Compute", true /* bAsync */);
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 		context.SetRootSignature(m_computeRootSignature);
 		context.SetComputePipeline(m_computePipeline);
 
 		context.SetConstants(0, counter);
-		context.SetDescriptors(1, GetDescriptorSet(texture, true));
+		context.SetDescriptorTable(1, GetDescriptorTable(texture, true));
 
 		context.Dispatch2D(512, 512);
 
@@ -281,29 +281,29 @@ void AsyncComputeApp::AsyncThreadProc()
 }
 
 
-DescriptorSetPtr AsyncComputeApp::GetDescriptorSet(ColorBufferPtr& texture, bool uavSet)
+DescriptorHandle AsyncComputeApp::GetDescriptorTable(ColorBufferPtr& texture, bool uavTable)
 {
-	DescriptorSetPtr descriptorSet;
+	DescriptorHandle table;
 
-	if (uavSet)
+	if (uavTable)
 	{
-		auto res = m_uavDescriptorSets.find(texture);
-		if (res != m_uavDescriptorSets.end())
+		auto res = m_uavTables.find(texture);
+		if (res != m_uavTables.end())
 		{
-			descriptorSet = res->second;
+			table = res->second;
 		}
 	}
 	else
 	{
-		auto res = m_srvDescriptorSets.find(texture);
-		if (res != m_srvDescriptorSets.end())
+		auto res = m_srvTables.find(texture);
+		if (res != m_srvTables.end())
 		{
-			descriptorSet = res->second;
+			table = res->second;
 		}
 	}
 
-	assert(descriptorSet);
-	return descriptorSet;
+	assert(table);
+	return table;
 }
 
 

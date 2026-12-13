@@ -82,12 +82,12 @@ void DynamicIndexingApp::Render()
 	context.SetIndexBuffer(m_indexBuffer);
 	context.SetVertexBuffer(0, m_vertexBuffer);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	for (uint32_t i = 0; i < m_cityMaterialCount; ++i)
 	{
 		context.SetRootCBV(0, m_constantBuffer, i * (uint32_t)m_dynamicAlignment);
-		context.SetDescriptors(1, m_psDescriptorSet);
+		context.SetDescriptorTable(1, m_psTable);
 		context.SetConstant(2, 0, i);
 
 		context.DrawIndexed((uint32_t)m_indexBuffer->GetElementCount(), 0, 0);
@@ -116,7 +116,7 @@ void DynamicIndexingApp::CreateDeviceDependentResources()
 	LoadAssets();
 	InitRootSignature();
 	InitConstantBuffer();
-	InitDescriptorSets();
+	InitDescriptors();
 
 	m_controller.RefreshFromCamera();
 	m_controller.SetCameraMode(CameraMode::ArcBall);
@@ -205,11 +205,11 @@ void DynamicIndexingApp::InitConstantBuffer()
 }
 
 
-void DynamicIndexingApp::InitDescriptorSets()
+void DynamicIndexingApp::InitDescriptors()
 {
-	m_psDescriptorSet = m_rootSignature->CreateDescriptorSet(1);
-	m_psDescriptorSet->SetSRV(0, m_diffuseTexture);
-	m_psDescriptorSet->SetSRVs(1, m_cityMaterialTextures);
+	m_psTable = AllocateDescriptorTable(m_rootSignature, 1);
+	m_psTable.heap->SetSRV(m_psTable.index, m_diffuseTexture);
+	m_psTable.heap->SetSRVs(m_psTable.index + 1, m_cityMaterialTextures);
 }
 
 

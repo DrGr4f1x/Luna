@@ -126,9 +126,9 @@ void ComputeShaderApp::Render()
 			computeContext.SetComputePipeline(m_sharpenPipeline);
 		}
 
-		computeContext.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		computeContext.SetDescriptorHeaps(GetResourceDescriptors());
 
-		computeContext.SetDescriptors(0, m_computeSrvUavDescriptorSet);
+		computeContext.SetDescriptorTable(0, GetResourceDescriptors()->GetHandle(m_computeTableIndex));
 
 		computeContext.Dispatch2D((uint32_t)m_computeScratchBuffer->GetWidth(), m_computeScratchBuffer->GetHeight(), 16, 16);
 
@@ -147,13 +147,13 @@ void ComputeShaderApp::Render()
 
 	context.SetViewportAndScissor(0u, 0u, GetWindowWidth() / 2, GetWindowHeight());
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors());
 
 	context.SetRootSignature(m_graphicsRootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
 	context.SetRootCBV(0, m_constantBuffer);
-	context.SetDescriptors(1, m_graphicsLeftSrvDescriptorSet);
+	context.SetDescriptorTable(1, GetResourceDescriptors()->GetHandle(m_graphicsLeftSrvIndex));
 
 	context.SetVertexBuffer(0, m_vertexBuffer);
 	context.SetIndexBuffer(m_indexBuffer);
@@ -163,7 +163,7 @@ void ComputeShaderApp::Render()
 	context.SetViewportAndScissor(GetWindowWidth() / 2, 0u, GetWindowWidth() / 2, GetWindowHeight());
 
 	context.SetRootCBV(0, m_constantBuffer);
-	context.SetDescriptors(1, m_graphicsRightSrvDescriptorSet);
+	context.SetDescriptorTable(1, GetResourceDescriptors()->GetHandle(m_graphicsRightSrvIndex));
 
 	context.SetVertexBuffer(0, m_vertexBuffer);
 	context.SetIndexBuffer(m_indexBuffer);
@@ -232,7 +232,7 @@ void ComputeShaderApp::CreateDeviceDependentResources()
 	};
 	m_computeScratchBuffer = CreateColorBuffer(scratchDesc);
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -339,15 +339,20 @@ void ComputeShaderApp::InitPipelines()
 }
 
 
-void ComputeShaderApp::InitDescriptorSets()
+void ComputeShaderApp::InitDescriptors()
 {
-	m_computeSrvUavDescriptorSet = m_computeRootSignature->CreateDescriptorSet(0,
-		{ m_texture,
-		  m_computeScratchBuffer });
+	auto descriptors = GetResourceDescriptors();
 
-	m_graphicsLeftSrvDescriptorSet = m_graphicsRootSignature->CreateDescriptorSet(1, m_texture);
+	// The compute table is { TextureSRV, TextureUAV }
+	m_computeTableIndex = descriptors->AllocateTable(m_computeRootSignature, 0);
+	descriptors->SetSRV(m_computeTableIndex, m_texture);
+	descriptors->SetUAV(m_computeTableIndex + 1, m_computeScratchBuffer);
 
-	m_graphicsRightSrvDescriptorSet = m_graphicsRootSignature->CreateDescriptorSet(1, m_computeScratchBuffer);
+	m_graphicsLeftSrvIndex = descriptors->Allocate();
+	descriptors->SetSRV(m_graphicsLeftSrvIndex, m_texture);
+
+	m_graphicsRightSrvIndex = descriptors->Allocate();
+	descriptors->SetSRV(m_graphicsRightSrvIndex, m_computeScratchBuffer);
 }
 
 

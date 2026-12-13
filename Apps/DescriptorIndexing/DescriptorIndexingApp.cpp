@@ -76,10 +76,10 @@ void DescriptorIndexingApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-	context.SetDescriptors(0, m_vsDescriptorSet);
-	context.SetDescriptors(1, m_psDescriptorSet);
+	context.SetDescriptorTable(0, m_vsTable);
+	context.SetDescriptorTable(1, m_psTable);
 
 	context.SetPrimitiveTopology(PrimitiveTopology::TriangleList);
 	context.SetVertexBuffer(0, m_vertexBuffer);
@@ -115,7 +115,7 @@ void DescriptorIndexingApp::CreateDeviceDependentResources()
 	UpdateConstantBuffer();
 
 	InitRootSignature();
-	InitDescriptorSets();
+	InitDescriptors();
 
 	m_controller.RefreshFromCamera();
 	m_controller.SetCameraMode(CameraMode::ArcBall);
@@ -188,11 +188,11 @@ void DescriptorIndexingApp::InitPipeline()
 }
 
 
-void DescriptorIndexingApp::InitDescriptorSets()
+void DescriptorIndexingApp::InitDescriptors()
 {
-	m_vsDescriptorSet = m_rootSignature->CreateDescriptorSet(0, m_constantBuffer);
-	m_psDescriptorSet = m_rootSignature->CreateDescriptorSet(1);
-	m_psDescriptorSet->SetSRVs(0, m_textures);
+	m_vsTable = AllocateDescriptorTable(m_rootSignature, 0, { m_constantBuffer });
+	m_psTable = AllocateDescriptorTable(m_rootSignature, 1);
+	m_psTable.heap->SetSRVs(m_psTable.index, m_textures);
 }
 
 

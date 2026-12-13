@@ -37,7 +37,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitConstantBuffers();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -97,10 +97,10 @@ protected:
 	Luna::GpuBufferPtr m_gbufferConstantBuffer;
 	Luna::GpuBufferPtr m_lightingConstantBuffer;
 
-	// Descriptor sets
-	Luna::DescriptorSetPtr m_armorSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_floorSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_lightingCbvSrvDescriptorSet;
+	// Descriptor tables
+	Luna::DescriptorHandle m_armorSrvTable;
+	Luna::DescriptorHandle m_floorSrvTable;
+	Luna::DescriptorHandle m_lightingCbvSrvTable;
 
 	// Assets
 	Luna::ModelPtr m_armorModel;

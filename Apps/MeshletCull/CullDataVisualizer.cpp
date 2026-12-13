@@ -82,7 +82,7 @@ void CullDataVisualizer::CreateDeviceDependentResources(IDevice* device)
 				RootSRV(0, ShaderStage::Mesh)
 			}
 		};
-		m_rootSignature = device->CreateRootSignature(m_application->GetDefaultDescriptorHeap(), desc);
+		m_rootSignature = device->CreateRootSignature(desc);
 	}
 
 	// Constant buffer

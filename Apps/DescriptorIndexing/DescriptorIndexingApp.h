@@ -34,7 +34,7 @@ protected:
 
 	void InitRootSignature();
 	void InitPipeline();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void GenerateTextures();
 	void GenerateCubes();
@@ -66,8 +66,8 @@ protected:
 	Luna::GpuBufferPtr m_vertexBuffer;
 	Luna::GpuBufferPtr m_indexBuffer;
 
-	Luna::DescriptorSetPtr m_vsDescriptorSet;
-	Luna::DescriptorSetPtr m_psDescriptorSet;
+	Luna::DescriptorHandle m_vsTable;
+	Luna::DescriptorHandle m_psTable;
 
 	std::vector<Luna::TexturePtr> m_textures;
 	const uint32_t m_numTextures{ 32 };

@@ -33,7 +33,7 @@ protected:
 
 	void InitRootSignatures();
 	void InitPipelines();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -66,9 +66,10 @@ protected:
 	Luna::ComputePipelinePtr m_sharpenPipeline;
 	bool m_pipelinesCreated{ false };
 
-	Luna::DescriptorSetPtr m_computeSrvUavDescriptorSet;
-	Luna::DescriptorSetPtr m_graphicsLeftSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_graphicsRightSrvDescriptorSet;
+	// Descriptor indices, in the application's resource descriptor pile
+	uint32_t m_computeTableIndex{ Luna::IDescriptorPile::InvalidIndex };
+	uint32_t m_graphicsLeftSrvIndex{ Luna::IDescriptorPile::InvalidIndex };
+	uint32_t m_graphicsRightSrvIndex{ Luna::IDescriptorPile::InvalidIndex };
 
 	Luna::ColorBufferPtr m_computeScratchBuffer;
 

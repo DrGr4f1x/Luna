@@ -37,7 +37,7 @@ protected:
 	void InitPipelines();
 	void InitConstantBuffers();
 	void InitCloth();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -98,9 +98,9 @@ protected:
 	Luna::ModelPtr m_sphereModel;
 	Luna::TexturePtr m_texture;
 
-	Luna::DescriptorSetPtr m_clothSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_computeDescriptorSet[2];
-	Luna::DescriptorSetPtr m_computeNormalDescriptorSet;
+	Luna::DescriptorHandle m_clothSrvTable;
+	Luna::DescriptorHandle m_computeTable[2];
+	Luna::DescriptorHandle m_computeNormalTable;
 
 	Luna::CameraController m_controller;
 

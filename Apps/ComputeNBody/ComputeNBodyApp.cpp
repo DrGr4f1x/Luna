@@ -75,9 +75,9 @@ void ComputeNBodyApp::Render()
 		computeContext.SetRootSignature(m_computeRootSignature);
 		computeContext.SetComputePipeline(m_computeCalculatePipeline);
 
-		computeContext.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		computeContext.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-		computeContext.SetDescriptors(0, m_computeCbvUavDescriptorSet);
+		computeContext.SetDescriptorTable(0, m_computeCbvUavTable);
 
 		computeContext.Dispatch1D(6 * PARTICLES_PER_ATTRACTOR, 256);
 
@@ -101,11 +101,11 @@ void ComputeNBodyApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-	context.SetDescriptors(0, m_graphicsVsCbvSrvDescriptorSet);
-	context.SetDescriptors(1, m_graphicsGsCbvDescriptorSet);
-	context.SetDescriptors(2, m_graphicsPsSrvDescriptorSet);
+	context.SetDescriptorTable(0, m_graphicsVsCbvSrvTable);
+	context.SetDescriptorTable(1, m_graphicsGsCbvTable);
+	context.SetDescriptorTable(2, m_graphicsPsSrvTable);
 
 	context.Draw(6 * PARTICLES_PER_ATTRACTOR);
 
@@ -142,7 +142,7 @@ void ComputeNBodyApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -232,19 +232,19 @@ void ComputeNBodyApp::InitPipelines()
 }
 
 
-void ComputeNBodyApp::InitDescriptorSets()
+void ComputeNBodyApp::InitDescriptors()
 {
-	m_graphicsVsCbvSrvDescriptorSet = m_rootSignature->CreateDescriptorSet(0,
+	m_graphicsVsCbvSrvTable = AllocateDescriptorTable(m_rootSignature, 0,
 		{ m_graphicsConstantBuffer,
 		  m_particleBuffer });
 
-	m_graphicsGsCbvDescriptorSet = m_rootSignature->CreateDescriptorSet(1, m_graphicsConstantBuffer);
+	m_graphicsGsCbvTable = AllocateDescriptorTable(m_rootSignature, 1, { m_graphicsConstantBuffer });
 
-	m_graphicsPsSrvDescriptorSet = m_rootSignature->CreateDescriptorSet(2,
+	m_graphicsPsSrvTable = AllocateDescriptorTable(m_rootSignature, 2,
 		{ m_colorTexture,
 		  m_gradientTexture });
 
-	m_computeCbvUavDescriptorSet = m_computeRootSignature->CreateDescriptorSet(0,
+	m_computeCbvUavTable = AllocateDescriptorTable(m_computeRootSignature, 0,
 		{ m_computeConstantBuffer,
 		  m_particleBuffer });
 }

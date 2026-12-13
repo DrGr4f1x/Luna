@@ -86,11 +86,11 @@ void DisplacementApp::Render()
 
 	context.SetRootSignature(m_rootSignature);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	context.SetRootCBV(0, m_hsConstantBuffer);
-	context.SetDescriptors(1, m_dsCbvSrvDescriptorSet);
-	context.SetDescriptors(2, m_psSrvDescriptorSet);
+	context.SetDescriptorTable(1, m_dsCbvSrvTable);
+	context.SetDescriptorTable(2, m_psSrvTable);
 
 	// Wireframe
 	if (m_split)
@@ -137,7 +137,7 @@ void DisplacementApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -223,13 +223,13 @@ void DisplacementApp::InitConstantBuffers()
 }
 
 
-void DisplacementApp::InitDescriptorSets()
+void DisplacementApp::InitDescriptors()
 {
-	m_dsCbvSrvDescriptorSet = m_rootSignature->CreateDescriptorSet(1,
+	m_dsCbvSrvTable = AllocateDescriptorTable(m_rootSignature, 1,
 		{ m_dsConstantBuffer,
 		  m_texture });
 
-	m_psSrvDescriptorSet = m_rootSignature->CreateDescriptorSet(2, m_texture);
+	m_psSrvTable = AllocateDescriptorTable(m_rootSignature, 2, { m_texture });
 }
 
 
