@@ -88,16 +88,16 @@ void RayTracingSimpleLightingApp::Render()
 	// Ray trace scene
 	context.TransitionResource(m_colorTarget, ResourceState::UnorderedAccess);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	auto& computeContext = context.GetComputeContext();
 
 	computeContext.SetRootSignature(m_globalRootSignature);
 	computeContext.SetRayTracingPipeline(m_rayTracingPipeline);
-	computeContext.SetDescriptors(0, m_colorTargetDescriptorSet);
+	computeContext.SetDescriptorTable(0, m_colorTargetTable);
 	computeContext.SetRootSRV(1, m_rayTracingTLAS);
 	computeContext.SetRootCBV(2, m_sceneConstantBuffer);
-	computeContext.SetDescriptors(3, m_geometryBufferDescriptorSet);
+	computeContext.SetDescriptorTable(3, m_geometryBufferTable);
 
 	computeContext.DispatchRays(m_shaderBindingTable, GetWindowWidth(), GetWindowHeight());
 
@@ -156,7 +156,7 @@ void RayTracingSimpleLightingApp::CreateDeviceDependentResources()
 void RayTracingSimpleLightingApp::CreateWindowSizeDependentResources()
 {
 	InitColorTarget();
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -361,10 +361,10 @@ void RayTracingSimpleLightingApp::InitColorTarget()
 }
 
 
-void RayTracingSimpleLightingApp::InitDescriptorSets()
+void RayTracingSimpleLightingApp::InitDescriptors()
 {
-	m_colorTargetDescriptorSet = m_globalRootSignature->CreateDescriptorSet(0, { m_colorTarget});
-	m_geometryBufferDescriptorSet = m_globalRootSignature->CreateDescriptorSet(3, { m_indexBuffer, m_vertexBuffer });
+	UpdateDescriptorTable(m_colorTargetTable, m_globalRootSignature, 0, { m_colorTarget });
+	UpdateDescriptorTable(m_geometryBufferTable, m_globalRootSignature, 3, { m_indexBuffer, m_vertexBuffer });
 }
 
 

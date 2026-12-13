@@ -41,7 +41,7 @@ protected:
 	void InitRayTracingPipeline();
 	void InitShaderBindingTable();
 	void InitColorTarget();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateCameraMatrices();
 	void UpdateConstantBuffer();
@@ -85,8 +85,8 @@ protected:
 
 	Luna::ColorBufferPtr m_colorTarget;
 	
-	Luna::DescriptorSetPtr m_colorTargetDescriptorSet;
-	Luna::DescriptorSetPtr m_geometryBufferDescriptorSet;
+	Luna::DescriptorHandle m_colorTargetTable;
+	Luna::DescriptorHandle m_geometryBufferTable;
 
 	// Camera
 	Math::Vector4 m_eye{ Math::kIdentity };

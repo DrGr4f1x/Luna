@@ -69,16 +69,16 @@ void RayTracingShadowsApp::Render()
 	// Ray trace scene
 	context.TransitionResource(m_colorTarget, ResourceState::UnorderedAccess);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	auto& computeContext = context.GetComputeContext();
 
 	computeContext.SetRootSignature(m_globalRootSignature);
 	computeContext.SetRayTracingPipeline(m_rayTracingPipeline);
 	computeContext.SetRootSRV(0, m_tlasBuffer);
-	computeContext.SetDescriptors(1, m_descriptorSet);
-	computeContext.SetDescriptors(2, m_bindlessVertexBufferSet);
-	computeContext.SetDescriptors(3, m_bindlessIndexBufferSet);
+	computeContext.SetDescriptorTable(1, m_descriptorTable);
+	computeContext.SetDescriptorTable(2, m_bindlessVertexBufferTable);
+	computeContext.SetDescriptorTable(3, m_bindlessIndexBufferTable);
 
 	computeContext.DispatchRays(m_shaderBindingTable, GetWindowWidth(), GetWindowHeight());
 
@@ -121,7 +121,7 @@ void RayTracingShadowsApp::CreateWindowSizeDependentResources()
 {
 	// Create any resources that depend on window size.  May be called when the window size changes.
 	InitColorTarget();
-	InitDescriptorSets();
+	InitDescriptors();
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 }
 
@@ -262,11 +262,20 @@ void RayTracingShadowsApp::InitColorTarget()
 }
 
 
-void RayTracingShadowsApp::InitDescriptorSets()
+void RayTracingShadowsApp::InitDescriptors()
 {
-	m_descriptorSet = m_globalRootSignature->CreateDescriptorSet(1, { m_colorTarget, m_sceneConstantBuffer });
-	m_bindlessVertexBufferSet = m_globalRootSignature->CreateDescriptorSet(2, m_vertexBuffers);
-	m_bindlessIndexBufferSet = m_globalRootSignature->CreateDescriptorSet(3, m_indexBuffers);
+	// The color target is recreated when the window size changes
+	UpdateDescriptorTable(m_descriptorTable, m_globalRootSignature, 1, { m_colorTarget, m_sceneConstantBuffer });
+
+	// The bindless tables don't depend on the window size, so only create them once
+	if (!m_bindlessVertexBufferTable)
+	{
+		m_bindlessVertexBufferTable = AllocateDescriptorTable(m_globalRootSignature, 2);
+		m_bindlessVertexBufferTable.heap->SetSRVs(m_bindlessVertexBufferTable.index, m_vertexBuffers);
+
+		m_bindlessIndexBufferTable = AllocateDescriptorTable(m_globalRootSignature, 3);
+		m_bindlessIndexBufferTable.heap->SetSRVs(m_bindlessIndexBufferTable.index, m_indexBuffers);
+	}
 }
 
 

@@ -70,19 +70,19 @@ void RayTracingGltfApp::Render()
 	// Ray trace scene
 	context.TransitionResource(m_colorTarget, ResourceState::UnorderedAccess);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	auto& computeContext = context.GetComputeContext();
 
 	computeContext.SetRootSignature(m_rootSignature);
 	computeContext.SetRayTracingPipeline(m_rayTracingPipeline);
 	computeContext.SetRootSRV(0, m_tlasBuffer);
-	computeContext.SetDescriptors(1, m_descriptorSet);
-	computeContext.SetDescriptors(2, m_bindlessVertexBufferSet);
-	computeContext.SetDescriptors(3, m_bindlessIndexBufferSet);
-	computeContext.SetDescriptors(4, m_bindlessDiffuseTextureSet);
-	computeContext.SetDescriptors(5, m_bindlessOcclusionTextureSet);
-	computeContext.SetDescriptors(6, m_samplerSet);
+	computeContext.SetDescriptorTable(1, m_descriptorTable);
+	computeContext.SetDescriptorTable(2, m_bindlessVertexBufferTable);
+	computeContext.SetDescriptorTable(3, m_bindlessIndexBufferTable);
+	computeContext.SetDescriptorTable(4, m_bindlessDiffuseTextureTable);
+	computeContext.SetDescriptorTable(5, m_bindlessOcclusionTextureTable);
+	computeContext.SetDescriptorTable(6, m_samplerTable);
 
 	computeContext.DispatchRays(m_shaderBindingTable, GetWindowWidth(), GetWindowHeight());
 
@@ -125,7 +125,7 @@ void RayTracingGltfApp::CreateWindowSizeDependentResources()
 {
 	// Create any resources that depend on window size.  May be called when the window size changes.
 	InitColorTarget();
-	InitDescriptorSets();
+	InitDescriptors();
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 }
 
@@ -277,15 +277,28 @@ void RayTracingGltfApp::InitColorTarget()
 }
 
 
-void RayTracingGltfApp::InitDescriptorSets()
+void RayTracingGltfApp::InitDescriptors()
 {
-	m_descriptorSet = m_rootSignature->CreateDescriptorSet(1, { m_colorTarget, m_sceneConstantBuffer });
+	// The color target is recreated when the window size changes
+	UpdateDescriptorTable(m_descriptorTable, m_rootSignature, 1, { m_colorTarget, m_sceneConstantBuffer });
 
-	m_bindlessVertexBufferSet = m_rootSignature->CreateDescriptorSet(2, m_vertexBuffers);
-	m_bindlessIndexBufferSet = m_rootSignature->CreateDescriptorSet(3, m_indexBuffers);
-	m_bindlessDiffuseTextureSet = m_rootSignature->CreateDescriptorSet(4, m_diffuseTextures);
-	m_bindlessOcclusionTextureSet = m_rootSignature->CreateDescriptorSet(5, m_occlusionTextures);
-	m_samplerSet = m_rootSignature->CreateDescriptorSet(6, m_sampler);
+	// The bindless tables don't depend on the window size, so only create them once
+	if (!m_bindlessVertexBufferTable)
+	{
+		m_bindlessVertexBufferTable = AllocateDescriptorTable(m_rootSignature, 2);
+		m_bindlessVertexBufferTable.heap->SetSRVs(m_bindlessVertexBufferTable.index, m_vertexBuffers);
+
+		m_bindlessIndexBufferTable = AllocateDescriptorTable(m_rootSignature, 3);
+		m_bindlessIndexBufferTable.heap->SetSRVs(m_bindlessIndexBufferTable.index, m_indexBuffers);
+
+		m_bindlessDiffuseTextureTable = AllocateDescriptorTable(m_rootSignature, 4);
+		m_bindlessDiffuseTextureTable.heap->SetSRVs(m_bindlessDiffuseTextureTable.index, m_diffuseTextures);
+
+		m_bindlessOcclusionTextureTable = AllocateDescriptorTable(m_rootSignature, 5);
+		m_bindlessOcclusionTextureTable.heap->SetSRVs(m_bindlessOcclusionTextureTable.index, m_occlusionTextures);
+
+		m_samplerTable = AllocateDescriptorTable(m_rootSignature, 6, { m_sampler });
+	}
 }
 
 

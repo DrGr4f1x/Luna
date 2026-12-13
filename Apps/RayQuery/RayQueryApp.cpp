@@ -75,12 +75,12 @@ void RayQueryApp::Render()
 
 	context.SetViewportAndScissor(0u, 0u, GetWindowWidth(), GetWindowHeight());
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
-	context.SetDescriptors(0, m_descriptorSet);
+	context.SetDescriptorTable(0, m_descriptorTable);
 	context.SetRootSRV(1, m_tlasBuffer);
 
 	m_model->Render(context);
@@ -125,7 +125,7 @@ void RayQueryApp::CreateWindowSizeDependentResources()
 		m_pipelineCreated = true;
 	}
 
-	InitDescriptorSet();
+	InitDescriptors();
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 }
 
@@ -236,9 +236,9 @@ void RayQueryApp::InitGraphicsPipeline()
 }
 
 
-void RayQueryApp::InitDescriptorSet()
+void RayQueryApp::InitDescriptors()
 {
-	m_descriptorSet = m_rootSignature->CreateDescriptorSet(0, m_sceneConstantBuffer);
+	UpdateDescriptorTable(m_descriptorTable, m_rootSignature, 0, { m_sceneConstantBuffer });
 }
 
 

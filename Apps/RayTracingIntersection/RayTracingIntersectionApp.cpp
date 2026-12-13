@@ -67,14 +67,14 @@ void RayTracingIntersectionApp::Render()
 	// Ray trace scene
 	context.TransitionResource(m_colorTarget, ResourceState::UnorderedAccess);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	auto& computeContext = context.GetComputeContext();
 
 	computeContext.SetRootSignature(m_globalRootSignature);
 	computeContext.SetRayTracingPipeline(m_rayTracingPipeline);
 	computeContext.SetRootSRV(0, m_tlasBuffer);
-	computeContext.SetDescriptors(1, m_descriptorSet);
+	computeContext.SetDescriptorTable(1, m_descriptorTable);
 
 	computeContext.DispatchRays(m_shaderBindingTable, GetWindowWidth(), GetWindowHeight());
 
@@ -119,7 +119,7 @@ void RayTracingIntersectionApp::CreateWindowSizeDependentResources()
 {
 	// Create any resources that depend on window size.  May be called when the window size changes.
 	InitColorTarget();
-	InitDescriptorSet();
+	InitDescriptors();
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 }
 
@@ -290,9 +290,9 @@ void RayTracingIntersectionApp::InitColorTarget()
 }
 
 
-void RayTracingIntersectionApp::InitDescriptorSet()
+void RayTracingIntersectionApp::InitDescriptors()
 {
-	m_descriptorSet = m_globalRootSignature->CreateDescriptorSet(1, { m_colorTarget, m_sceneConstantBuffer, m_sphereBuffer });
+	UpdateDescriptorTable(m_descriptorTable, m_globalRootSignature, 1, { m_colorTarget, m_sceneConstantBuffer, m_sphereBuffer });
 }
 
 

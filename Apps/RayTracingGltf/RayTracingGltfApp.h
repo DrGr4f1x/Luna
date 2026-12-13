@@ -41,7 +41,7 @@ protected:
 	void InitRayTracingPipeline();
 	void InitShaderBindingTable();
 	void InitColorTarget();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -77,12 +77,12 @@ protected:
 
 	// Ray tracing render target, descriptor sets
 	Luna::ColorBufferPtr m_colorTarget;
-	Luna::DescriptorSetPtr m_descriptorSet;
-	Luna::DescriptorSetPtr m_bindlessVertexBufferSet;
-	Luna::DescriptorSetPtr m_bindlessIndexBufferSet;
-	Luna::DescriptorSetPtr m_bindlessDiffuseTextureSet;
-	Luna::DescriptorSetPtr m_bindlessOcclusionTextureSet;
-	Luna::DescriptorSetPtr m_samplerSet;
+	Luna::DescriptorHandle m_descriptorTable;
+	Luna::DescriptorHandle m_bindlessVertexBufferTable;
+	Luna::DescriptorHandle m_bindlessIndexBufferTable;
+	Luna::DescriptorHandle m_bindlessDiffuseTextureTable;
+	Luna::DescriptorHandle m_bindlessOcclusionTextureTable;
+	Luna::DescriptorHandle m_samplerTable;
 
 	// Camera controller
 	Luna::CameraController m_controller{ m_camera, Math::Vector3(Math::kYUnitVector) };

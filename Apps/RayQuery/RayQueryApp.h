@@ -40,7 +40,7 @@ protected:
 	void InitRayTracingTLAS();
 	void InitRootSignature();
 	void InitGraphicsPipeline();
-	void InitDescriptorSet();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -69,7 +69,7 @@ protected:
 	Luna::GpuBufferPtr m_tlasBuffer;
 
 	// Descriptor set
-	Luna::DescriptorSetPtr m_descriptorSet;
+	Luna::DescriptorHandle m_descriptorTable;
 
 	// Camera controller
 	Luna::CameraController m_controller{ m_camera, Math::Vector3(Math::kYUnitVector) };
