@@ -6,7 +6,6 @@
     <Platform Name="x64" />
   </Configurations>
   <Folder Name="/Apps/">
-    <Project Path="Apps/EndCap/EndCap.vcxproj" Id="97ff8360-7fa4-4f20-8504-e0229c3755de" />
     <Project Path="Apps/StreamOut/StreamOut.vcxproj" Id="c6f104ad-0545-41e6-a714-1c93ae9afcda" />
   </Folder>
   <Folder Name="/Apps/Microsoft/">
