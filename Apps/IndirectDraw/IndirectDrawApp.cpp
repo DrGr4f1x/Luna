@@ -78,7 +78,7 @@ void IndirectDrawApp::Render()
 
 	context.SetViewportAndScissor(0u, 0u, GetWindowWidth(), GetWindowHeight());
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	// Sky sphere
 	{
@@ -96,7 +96,7 @@ void IndirectDrawApp::Render()
 		context.SetGraphicsPipeline(m_groundPipeline);
 
 		context.SetRootCBV(0, m_vsConstantBuffer);
-		context.SetDescriptors(1, m_groundSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_groundSrvTable);
 
 		m_groundModel->Render(context);
 	}
@@ -107,7 +107,7 @@ void IndirectDrawApp::Render()
 		context.SetGraphicsPipeline(m_plantsPipeline);
 		
 		context.SetRootCBV(0, m_vsConstantBuffer);
-		context.SetDescriptors(1, m_plantsSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_plantsSrvTable);
 
 		// TODO: Support multi-draw
 		if (false)
@@ -158,7 +158,7 @@ void IndirectDrawApp::CreateDeviceDependentResources()
 	LoadAssets();
 	InitIndirectArgs();
 	InitInstanceData();
-	InitDescriptorSets();
+	InitDescriptors();
 
 	m_controller.RefreshFromCamera();
 	m_controller.SetCameraMode(CameraMode::ArcBall);
@@ -314,10 +314,10 @@ void IndirectDrawApp::InitPipelines()
 }
 
 
-void IndirectDrawApp::InitDescriptorSets()
+void IndirectDrawApp::InitDescriptors()
 {
-	m_groundSrvDescriptorSet = m_groundRootSignature->CreateDescriptorSet(1, m_groundTexture);
-	m_plantsSrvDescriptorSet = m_plantsRootSignature->CreateDescriptorSet(1, m_plantsTextureArray);
+	m_groundSrvTable = AllocateDescriptorTable(m_groundRootSignature, 1, { m_groundTexture });
+	m_plantsSrvTable = AllocateDescriptorTable(m_plantsRootSignature, 1, { m_plantsTextureArray });
 }
 
 

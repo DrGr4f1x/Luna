@@ -37,7 +37,7 @@ protected:
 
 	void InitRootSignature();
 	void InitPipeline();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -63,9 +63,9 @@ protected:
 
 	Luna::GpuBufferPtr m_instanceBuffer;
 
-	Luna::DescriptorSetPtr m_cbvDescriptorSet;
-	std::vector<Luna::DescriptorSetPtr> m_srvDescriptorSets;
-	Luna::DescriptorSetPtr m_instanceDescriptorSet;
+	Luna::DescriptorHandle m_cbvTable;
+	std::vector<Luna::DescriptorHandle> m_srvTables;
+	Luna::DescriptorHandle m_instanceTable;
 
 	Luna::RootSignaturePtr m_rootSignature;
 	Luna::MeshletPipelinePtr m_meshletPipeline;

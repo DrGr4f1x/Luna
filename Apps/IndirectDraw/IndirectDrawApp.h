@@ -35,7 +35,7 @@ protected:
 
 	void InitRootSignatures();
 	void InitPipelines();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -82,9 +82,9 @@ protected:
 	// Indirect arguments buffer
 	Luna::GpuBufferPtr m_indirectArgsBuffer;
 
-	// Descriptor sets
-	Luna::DescriptorSetPtr m_groundSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_plantsSrvDescriptorSet;
+	// Descriptor tables
+	Luna::DescriptorHandle m_groundSrvTable;
+	Luna::DescriptorHandle m_plantsSrvTable;
 
 	// Assets
 	Luna::ModelPtr m_skySphereModel;

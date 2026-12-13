@@ -119,16 +119,15 @@ void MeshletInstancingApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetMeshletPipeline(m_meshletPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-	context.SetDescriptors(0, m_cbvDescriptorSet);
-	context.SetDescriptors(3, m_instanceDescriptorSet);
+	context.SetDescriptorTable(0, m_cbvTable);
+	context.SetDescriptorTable(3, m_instanceTable);
 
 	uint32_t meshIndex = 0;
 	for (const auto& mesh : m_model)
 	{
-		//context.SetConstant(1, 2, mesh.indexSize);
-		context.SetDescriptors(2, m_srvDescriptorSets[meshIndex]);
+		context.SetDescriptorTable(2, m_srvTables[meshIndex]);
 
 		for (uint32_t i = 0; i < (uint32_t)mesh.meshletSubsets.size(); ++i)
 		{
@@ -185,7 +184,7 @@ void MeshletInstancingApp::CreateDeviceDependentResources()
 	m_model.LoadFromFile("ToyRobot.bin");
 	m_model.InitResources(m_deviceManager->GetDevice());
 
-	InitDescriptorSets();
+	InitDescriptors();
 
 	RegenerateInstances();
 
@@ -249,25 +248,23 @@ void MeshletInstancingApp::InitPipeline()
 }
 
 
-void MeshletInstancingApp::InitDescriptorSets()
+void MeshletInstancingApp::InitDescriptors()
 {
-	m_cbvDescriptorSet = m_rootSignature->CreateDescriptorSet(0, m_constantBuffer);
+	m_cbvTable = AllocateDescriptorTable(m_rootSignature, 0, { m_constantBuffer });
 
-	m_srvDescriptorSets.resize(m_model.GetMeshCount());
+	m_srvTables.resize(m_model.GetMeshCount());
 	for (uint32_t i = 0; i < (uint32_t)m_model.GetMeshCount(); ++i)
 	{
 		const auto& mesh = m_model.GetMesh(i);
 
-		m_srvDescriptorSets[i] = m_rootSignature->CreateDescriptorSet(2,
+		m_srvTables[i] = AllocateDescriptorTable(m_rootSignature, 2,
 			{ mesh.vertexResources[0],
 			  mesh.meshletResource,
 			  mesh.uniqueVertexIndexResource,
 			  mesh.primitiveIndexResource });
-
 	}
 
-
-	m_instanceDescriptorSet = m_rootSignature->CreateDescriptorSet(3);
+	m_instanceTable = AllocateDescriptorTable(m_rootSignature, 3);
 }
 
 
@@ -326,5 +323,5 @@ void MeshletInstancingApp::RegenerateInstances()
 
 	_aligned_free(instanceData);
 
-	m_instanceDescriptorSet->SetSRV(4, m_instanceBuffer);
+	m_instanceTable.heap->SetSRV(m_instanceTable.index, m_instanceBuffer);
 }

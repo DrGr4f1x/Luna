@@ -80,9 +80,9 @@ void MeshShaderApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetMeshletPipeline(m_meshletPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-	context.SetDescriptors(0, m_cbvDescriptorSet);
+	context.SetDescriptorTable(0, m_cbvTable);
 
 	context.DispatchMesh(1, 1, 1);
 
@@ -113,7 +113,7 @@ void MeshShaderApp::CreateDeviceDependentResources()
 	m_constantBuffer = CreateConstantBuffer("Constant Buffer", 1, sizeof(Constants));
 
 	InitRootSignature();
-	InitDescriptorSet();
+	InitDescriptors();
 }
 
 
@@ -164,9 +164,9 @@ void MeshShaderApp::InitPipeline()
 }
 
 
-void MeshShaderApp::InitDescriptorSet()
+void MeshShaderApp::InitDescriptors()
 {
-	m_cbvDescriptorSet = m_rootSignature->CreateDescriptorSet(0, m_constantBuffer);
+	m_cbvTable = AllocateDescriptorTable(m_rootSignature, 0, { m_constantBuffer });
 }
 
 

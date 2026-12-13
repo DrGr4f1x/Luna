@@ -35,7 +35,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitLinkedListData();
-	void InitDescriptorSets();
+	void InitDescriptors();
 	void UpdateConstantBuffer();
 	void LoadAssets();
 
@@ -82,10 +82,10 @@ protected:
 	Luna::GpuBufferPtr m_linkedListBuffer;
 	Luna::ColorBufferPtr m_listHeadTexture;
 
-	// Descriptor sets
-	Luna::DescriptorSetPtr m_clearColorDescriptorSet;
-	Luna::DescriptorSetPtr m_geometryDescriptorSet;
-	Luna::DescriptorSetPtr m_colorDescriptorSet;
+	// Descriptor tables
+	Luna::DescriptorHandle m_clearColorTable;
+	Luna::DescriptorHandle m_geometryTable;
+	Luna::DescriptorHandle m_colorTable;
 
 	// Models
 	struct ObjectData

@@ -85,7 +85,7 @@ void MultisamplingApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_sampleRateShading ? m_msaaSampleRatePipeline : m_msaaPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	// Render model
 	{
@@ -96,7 +96,7 @@ void MultisamplingApp::Render()
 			context.SetVertexBuffer(0, mesh->vertexBuffer);
 
 			context.SetRootCBV(0, m_constantBuffer);
-			context.SetDescriptors(1, m_srvDescriptorSets[meshIndex]);
+			context.SetDescriptorTable(1, m_srvTables[meshIndex]);
 
 			for (const auto& meshPart : mesh->meshParts)
 			{
@@ -146,7 +146,7 @@ void MultisamplingApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -245,16 +245,16 @@ void MultisamplingApp::InitPipelines()
 }
 
 
-void MultisamplingApp::InitDescriptorSets()
+void MultisamplingApp::InitDescriptors()
 {
 	for (uint32_t i = 0; i < (uint32_t)m_model->meshes.size(); ++i)
 	{
 		const uint32_t materialIndex = m_model->meshes[i]->materialIndex;
 		TexturePtr texture = m_model->materials[materialIndex].diffuseTexture;
 
-		auto srvDescriptorSet = m_rootSignature->CreateDescriptorSet(1, texture);
+		auto srvTable = AllocateDescriptorTable(m_rootSignature, 1, { texture });
 
-		m_srvDescriptorSets.push_back(srvDescriptorSet);
+		m_srvTables.push_back(srvTable);
 	}
 }
 

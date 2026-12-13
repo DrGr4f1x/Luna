@@ -81,7 +81,7 @@ void InstancingApp::Render()
 
 	context.SetViewportAndScissor(0u, 0u, GetWindowWidth(), GetWindowHeight());
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	// Starfield
 	{
@@ -97,7 +97,7 @@ void InstancingApp::Render()
 		context.SetGraphicsPipeline(m_planetPipeline);
 
 		context.SetRootCBV(0, m_vsConstantBuffer);
-		context.SetDescriptors(1, m_planetSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_planetSrvTable);
 
 		m_planetModel->Render(context);
 	}
@@ -107,7 +107,7 @@ void InstancingApp::Render()
 		context.SetGraphicsPipeline(m_rockPipeline);
 
 		context.SetRootCBV(0, m_vsConstantBuffer);
-		context.SetDescriptors(1, m_rockSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_rockSrvTable);
 
 		{
 			for(const auto mesh : m_rockModel->meshes)
@@ -159,7 +159,7 @@ void InstancingApp::CreateDeviceDependentResources()
 	LoadAssets();
 	InitInstanceBuffer();
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -337,10 +337,10 @@ void InstancingApp::InitInstanceBuffer()
 }
 
 
-void InstancingApp::InitDescriptorSets()
+void InstancingApp::InitDescriptors()
 {
-	m_rockSrvDescriptorSet = m_modelRootSignature->CreateDescriptorSet(1, m_rockTexture);
-	m_planetSrvDescriptorSet = m_modelRootSignature->CreateDescriptorSet(1, m_planetTexture);
+	m_rockSrvTable = AllocateDescriptorTable(m_modelRootSignature, 1, { m_rockTexture });
+	m_planetSrvTable = AllocateDescriptorTable(m_modelRootSignature, 1, { m_planetTexture });
 }
 
 

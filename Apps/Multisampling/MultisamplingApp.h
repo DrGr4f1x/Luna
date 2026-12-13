@@ -36,7 +36,7 @@ protected:
 	void InitRenderTargets();
 	void InitRootSignature();
 	void InitPipelines();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -65,7 +65,7 @@ protected:
 	Constants m_constants{};
 	Luna::GpuBufferPtr m_constantBuffer;
 
-	std::vector<Luna::DescriptorSetPtr> m_srvDescriptorSets;
+	std::vector<Luna::DescriptorHandle> m_srvTables;
 
 	Luna::RootSignaturePtr m_rootSignature;
 	Luna::GraphicsPipelinePtr m_msaaPipeline;

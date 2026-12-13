@@ -64,12 +64,11 @@ void OITApp::Render()
 {
 	auto& context = GraphicsContext::Begin("Frame");
 
-
 	context.TransitionResource(m_geometryInfoBuffer, ResourceState::UnorderedAccess);
 	context.TransitionResource(m_listHeadTexture, ResourceState::UnorderedAccess);
 	context.TransitionResource(m_linkedListBuffer, ResourceState::UnorderedAccess);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	// Clear geometry info buffer
 	auto& computeContext = context.GetComputeContext();
@@ -83,7 +82,7 @@ void OITApp::Render()
 	// Clear list head texture
 	computeContext.SetRootSignature(m_clearColorRootSignature);
 	computeContext.SetComputePipeline(m_clearColorPipeline);
-	computeContext.SetDescriptors(0, m_clearColorDescriptorSet);
+	computeContext.SetDescriptorTable(0, m_clearColorTable);
 	computeContext.Dispatch2D(GetWindowWidth(), GetWindowHeight(), 8, 8);
 
 	context.InsertUAVBarrier(m_listHeadTexture);
@@ -100,10 +99,7 @@ void OITApp::Render()
 		context.SetRootSignature(m_geometryRootSignature);
 
 		context.SetRootCBV(0, m_sceneConstantBuffer);
-		context.SetDescriptors(2, m_geometryDescriptorSet);
-
-		//context.SetIndexBuffer(m_sphereModel->meshes[0]->indexBuffer);
-		//context.SetVertexBuffer(0, m_sphereModel->meshes[0]->vertexBuffer);
+		context.SetDescriptorTable(2, m_geometryTable);
 
 		ObjectData objectData{};
 		objectData.color = Vector4(1.0f, 0.0f, 0.0f, 0.5f);
@@ -151,7 +147,7 @@ void OITApp::Render()
 
 		context.SetRootSignature(m_colorRootSignature);
 		context.SetGraphicsPipeline(m_colorPipeline);
-		context.SetDescriptors(0, m_colorDescriptorSet);
+		context.SetDescriptorTable(0, m_colorTable);
 		context.Draw(3);
 
 		context.EndRendering();
@@ -193,7 +189,7 @@ void OITApp::CreateWindowSizeDependentResources()
 	}
 
 	InitLinkedListData();
-	InitDescriptorSets();
+	InitDescriptors();
 
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 }
@@ -337,16 +333,16 @@ void OITApp::InitLinkedListData()
 }
 
 
-void OITApp::InitDescriptorSets()
+void OITApp::InitDescriptors()
 {
-	m_clearColorDescriptorSet = m_clearColorRootSignature->CreateDescriptorSet(0, m_listHeadTexture);
+	UpdateDescriptorTable(m_clearColorTable, m_clearColorRootSignature, 0, { m_listHeadTexture });
 
-	m_geometryDescriptorSet = m_geometryRootSignature->CreateDescriptorSet(2,
-		{ m_geometryInfoBuffer, 
-		  m_linkedListBuffer, 
+	UpdateDescriptorTable(m_geometryTable, m_geometryRootSignature, 2,
+		{ m_geometryInfoBuffer,
+		  m_linkedListBuffer,
 		  m_listHeadTexture });
 
-	m_colorDescriptorSet = m_colorRootSignature->CreateDescriptorSet(0,
+	UpdateDescriptorTable(m_colorTable, m_colorRootSignature, 0,
 		{ m_listHeadTexture,
 		  m_linkedListBuffer });
 }

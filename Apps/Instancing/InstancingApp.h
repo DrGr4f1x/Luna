@@ -36,7 +36,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitInstanceBuffer();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -72,8 +72,8 @@ protected:
 	Luna::ModelPtr m_rockModel;
 	Luna::ModelPtr m_planetModel;
 
-	Luna::DescriptorSetPtr m_rockSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_planetSrvDescriptorSet;
+	Luna::DescriptorHandle m_rockSrvTable;
+	Luna::DescriptorHandle m_planetSrvTable;
 
 	Luna::CameraController m_controller{ m_camera, Math::Vector3(Math::kYUnitVector) };
 	float m_zoom{ -18.5 };

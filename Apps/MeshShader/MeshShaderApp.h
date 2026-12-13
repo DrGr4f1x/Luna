@@ -34,7 +34,7 @@ protected:
 
 	void InitRootSignature();
 	void InitPipeline();
-	void InitDescriptorSet();
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -53,7 +53,7 @@ protected:
 	Luna::MeshletPipelinePtr m_meshletPipeline;
 	bool m_pipelineCreated{ false };
 
-	Luna::DescriptorSetPtr m_cbvDescriptorSet;
+	Luna::DescriptorHandle m_cbvTable;
 
 	Luna::CameraController m_controller{ m_camera, Math::Vector3(Math::kYUnitVector) };
 };
