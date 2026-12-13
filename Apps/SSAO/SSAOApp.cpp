@@ -101,12 +101,12 @@ void SSAOApp::Render()
 
 		context.SetRootCBV(0, m_sceneConstantBuffer);
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 		uint32_t numMeshes = (uint32_t)m_model->meshes.size();
 		for (uint32_t i = 0; i < numMeshes; ++i)
 		{
-			context.SetDescriptors(1, m_sceneDescriptorSets[i]);
+			context.SetDescriptorTable(1, m_sceneTables[i]);
 			m_model->meshes[i]->Render(context);
 		}
 
@@ -128,7 +128,7 @@ void SSAOApp::Render()
 		context.SetRootSignature(m_ssaoRootSignature);
 		context.SetGraphicsPipeline(m_ssaoPipeline);
 
-		context.SetDescriptors(0, m_ssaoDescriptorSet);
+		context.SetDescriptorTable(0, m_ssaoTable);
 
 		context.Draw(3);
 
@@ -148,7 +148,7 @@ void SSAOApp::Render()
 		context.SetRootSignature(m_ssaoBlurRootSignature);
 		context.SetGraphicsPipeline(m_ssaoBlurPipeline);
 
-		context.SetDescriptors(0, m_ssaoBlurDescriptorSet);
+		context.SetDescriptorTable(0, m_ssaoBlurTable);
 
 		context.Draw(3);
 
@@ -169,7 +169,7 @@ void SSAOApp::Render()
 		context.SetRootSignature(m_compositionRootSignature);
 		context.SetGraphicsPipeline(m_compositionPipeline);
 
-		context.SetDescriptors(0, m_compositionDescriptorSet);
+		context.SetDescriptorTable(0, m_compositionTable);
 
 		context.Draw(3);
 	}
@@ -220,7 +220,7 @@ void SSAOApp::CreateWindowSizeDependentResources()
 
 	m_camera.SetAspectRatio(GetWindowAspectRatio());
 
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -444,15 +444,18 @@ void SSAOApp::InitNoiseTexture()
 }
 
 
-void SSAOApp::InitDescriptorSets()
+void SSAOApp::InitDescriptors()
 {
-	for (uint32_t i = 0; i < (uint32_t)m_model->materials.size(); ++i)
+	// The material tables don't depend on the window size, so only create them once
+	if (m_sceneTables.empty())
 	{
-		auto descriptorSet = m_gbufferRootSignature->CreateDescriptorSet(1, m_model->materials[i].diffuseTexture);
-		m_sceneDescriptorSets.push_back(descriptorSet);
+		for (uint32_t i = 0; i < (uint32_t)m_model->materials.size(); ++i)
+		{
+			m_sceneTables.push_back(AllocateDescriptorTable(m_gbufferRootSignature, 1, { m_model->materials[i].diffuseTexture }));
+		}
 	}
 
-	m_ssaoDescriptorSet = m_ssaoRootSignature->CreateDescriptorSet(0, 
+	UpdateDescriptorTable(m_ssaoTable, m_ssaoRootSignature, 0,
 		{ m_positionBuffer,
 		  m_depthBuffer,
 		  m_normalBuffer,
@@ -460,9 +463,9 @@ void SSAOApp::InitDescriptorSets()
 		  m_ssaoKernelConstantBuffer,
 		  m_ssaoConstantBuffer });
 
-	m_ssaoBlurDescriptorSet = m_ssaoBlurRootSignature->CreateDescriptorSet(0, m_ssaoRenderTarget);
+	UpdateDescriptorTable(m_ssaoBlurTable, m_ssaoBlurRootSignature, 0, { m_ssaoRenderTarget });
 
-	m_compositionDescriptorSet = m_compositionRootSignature->CreateDescriptorSet(0, 
+	UpdateDescriptorTable(m_compositionTable, m_compositionRootSignature, 0,
 		{ m_positionBuffer,
 		  m_normalBuffer,
 		  m_albedoBuffer,

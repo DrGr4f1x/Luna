@@ -102,11 +102,11 @@ void RadialBlurApp::Render()
 		context.SetRootSignature(m_sceneRootSignature);
 		context.SetGraphicsPipeline(m_colorPassPipeline);
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-		// Bind descriptor sets
+		// Bind descriptor tables
 		context.SetRootCBV(0, m_sceneConstantBuffer);
-		context.SetDescriptors(1, m_sceneSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_sceneSrvTable);
 
 		// Draw the model
 		m_model->Render(context);
@@ -133,11 +133,11 @@ void RadialBlurApp::Render()
 		context.SetRootSignature(m_sceneRootSignature);
 		context.SetGraphicsPipeline(m_phongPassPipeline);
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
-		// Bind descriptor sets
+		// Bind descriptor tables
 		context.SetRootCBV(0, m_sceneConstantBuffer);
-		context.SetDescriptors(1, m_sceneSrvDescriptorSet);
+		context.SetDescriptorTable(1, m_sceneSrvTable);
 
 		// Draw the model
 		m_model->Render(context);
@@ -147,8 +147,8 @@ void RadialBlurApp::Render()
 			context.SetRootSignature(m_radialBlurRootSignature);
 			context.SetGraphicsPipeline(m_displayTexture ? m_displayTexturePipeline : m_radialBlurPipeline);
 
-			// Bind descriptor sets
-			context.SetDescriptors(0, m_blurCbvSrvDescriptorSet);
+			// Bind descriptor tables
+			context.SetDescriptorTable(0, m_blurCbvSrvTable);
 
 			context.Draw(3);
 		}
@@ -175,7 +175,7 @@ void RadialBlurApp::CreateDeviceDependentResources()
 
 	InitRenderTargets();
 	LoadAssets();
-	InitDescriptorSets();
+	InitDescriptors();
 }
 
 
@@ -301,10 +301,10 @@ void RadialBlurApp::InitRenderTargets()
 }
 
 
-void RadialBlurApp::InitDescriptorSets()
+void RadialBlurApp::InitDescriptors()
 {
-	m_sceneSrvDescriptorSet = m_sceneRootSignature->CreateDescriptorSet(1, m_gradientTex);
-	m_blurCbvSrvDescriptorSet = m_radialBlurRootSignature->CreateDescriptorSet(0,
+	m_sceneSrvTable = AllocateDescriptorTable(m_sceneRootSignature, 1, { m_gradientTex });
+	m_blurCbvSrvTable = AllocateDescriptorTable(m_radialBlurRootSignature, 0,
 		{ m_offscreenColorBuffer,
 		  m_radialBlurConstantBuffer });
 }

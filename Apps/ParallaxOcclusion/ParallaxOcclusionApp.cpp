@@ -85,10 +85,10 @@ void ParallaxOcclusionApp::Render()
 
 	context.SetRootSignature(m_rootSignature);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 	context.SetRootCBV(0, m_vsConstantBuffer);
-	context.SetDescriptors(1, m_descriptorSet);
+	context.SetDescriptorTable(1, m_descriptorTable);
 
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
@@ -120,7 +120,7 @@ void ParallaxOcclusionApp::CreateDeviceDependentResources()
 
 	LoadAssets();
 
-	InitDescriptorSet();
+	InitDescriptors();
 
 	auto box = m_planeModel->boundingBox;
 
@@ -194,9 +194,9 @@ void ParallaxOcclusionApp::InitPipeline()
 }
 
 
-void ParallaxOcclusionApp::InitDescriptorSet()
+void ParallaxOcclusionApp::InitDescriptors()
 {
-	m_descriptorSet = m_rootSignature->CreateDescriptorSet(1,
+	m_descriptorTable = AllocateDescriptorTable(m_rootSignature, 1,
 		{ m_colorTexture,
 		  m_normalHeightTexture,
 		  m_psConstantBuffer });

@@ -35,7 +35,7 @@ protected:
 
 	void InitRootSignature();
 	void InitPipeline();
-	void InitDescriptorSet();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -80,7 +80,7 @@ protected:
 	Luna::TexturePtr m_colorTexture;
 	Luna::TexturePtr m_normalHeightTexture;
 
-	Luna::DescriptorSetPtr m_descriptorSet;
+	Luna::DescriptorHandle m_descriptorTable;
 
 	Luna::ModelPtr m_planeModel;
 

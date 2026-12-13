@@ -36,7 +36,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitConstantBuffers();
-	void InitResourceSets();
+	void InitDescriptors();
 	void InitTerrain();
 
 	void LoadAssets();
@@ -91,8 +91,9 @@ protected:
 	Luna::SamplerPtr m_samplerLinearMirror;
 	Luna::SamplerPtr m_samplerLinearWrap;
 
-	Luna::ResourceSet m_skyResources;
-	Luna::ResourceSet m_terrainResources;
+	// Descriptor tables, one per root parameter
+	std::array<Luna::DescriptorHandle, 3> m_skyTables;
+	std::array<Luna::DescriptorHandle, 6> m_terrainTables;
 
 	Luna::CameraController m_controller{ m_camera, Math::Vector3(Math::kYUnitVector) };
 };

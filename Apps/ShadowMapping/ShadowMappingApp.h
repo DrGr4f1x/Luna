@@ -37,7 +37,7 @@ protected:
 	void InitPipelines();
 	void InitShadowMap();
 	void InitConstantBuffers();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -77,8 +77,8 @@ protected:
 	Luna::GraphicsPipelinePtr m_shadowVisualizationPipeline;
 	bool m_pipelinesCreated{ false };
 
-	Luna::DescriptorSetPtr m_scenePsDescriptorSet;
-	Luna::DescriptorSetPtr m_shadowVisualizationDescriptorSet;
+	Luna::DescriptorHandle m_scenePsTable;
+	Luna::DescriptorHandle m_shadowVisualizationTable;
 
 	std::vector<Luna::ModelPtr> m_scenes;
 	std::vector<std::string> m_sceneNames;

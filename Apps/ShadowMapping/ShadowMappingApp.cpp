@@ -111,7 +111,7 @@ void ShadowMappingApp::Render()
 
 		context.SetViewport(0.0f, 0.0f, (float)GetWindowWidth(), (float)GetWindowHeight());
 
-		context.BindDescriptorHeap(GetDefaultDescriptorHeap());
+		context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
 
 		if (m_visualizeShadowMap)
 		{
@@ -120,7 +120,7 @@ void ShadowMappingApp::Render()
 			context.SetRootSignature(m_shadowVisualizationRootSignature);
 			context.SetGraphicsPipeline(m_shadowVisualizationPipeline);
 
-			context.SetDescriptors(0, m_shadowVisualizationDescriptorSet);
+			context.SetDescriptorTable(0, m_shadowVisualizationTable);
 
 			context.Draw(3);
 		}
@@ -132,7 +132,7 @@ void ShadowMappingApp::Render()
 			context.SetGraphicsPipeline(m_scenePipeline);
 
 			context.SetRootCBV(0, m_sceneConstantBuffer);
-			context.SetDescriptors(1, m_scenePsDescriptorSet);
+			context.SetDescriptorTable(1, m_scenePsTable);
 
 			m_scenes[m_sceneIndex]->Render(context);
 		}
@@ -161,7 +161,7 @@ void ShadowMappingApp::CreateDeviceDependentResources()
 	InitShadowMap();
 	InitConstantBuffers();
 	InitRootSignatures();
-	InitDescriptorSets();
+	InitDescriptors();
 
 	LoadAssets();
 
@@ -315,11 +315,11 @@ void ShadowMappingApp::InitConstantBuffers()
 }
 
 
-void ShadowMappingApp::InitDescriptorSets()
+void ShadowMappingApp::InitDescriptors()
 {
-	m_scenePsDescriptorSet = m_sceneRootSignature->CreateDescriptorSet(1, m_shadowMap, true);
+	m_scenePsTable = AllocateDescriptorTable(m_sceneRootSignature, 1, { m_shadowMap });
 
-	m_shadowVisualizationDescriptorSet = m_shadowVisualizationRootSignature->CreateDescriptorSet(0, 
+	m_shadowVisualizationTable = AllocateDescriptorTable(m_shadowVisualizationRootSignature, 0,
 		{ m_shadowMap,
 		  m_sceneConstantBuffer });
 }

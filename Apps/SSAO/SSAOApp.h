@@ -39,7 +39,7 @@ protected:
 	void InitConstantBuffers();
 	void InitNoiseTexture();
 
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -126,11 +126,12 @@ protected:
 	Luna::GpuBufferPtr m_ssaoKernelConstantBuffer;
 	Luna::GpuBufferPtr m_ssaoConstantBuffer;
 
-	// Descriptor sets
-	std::vector<Luna::DescriptorSetPtr> m_sceneDescriptorSets;
-	Luna::DescriptorSetPtr m_ssaoDescriptorSet;
-	Luna::DescriptorSetPtr m_ssaoBlurDescriptorSet;
-	Luna::DescriptorSetPtr m_compositionDescriptorSet;
+
+	// Descriptor tables
+	std::vector<Luna::DescriptorHandle> m_sceneTables;
+	Luna::DescriptorHandle m_ssaoTable;
+	Luna::DescriptorHandle m_ssaoBlurTable;
+	Luna::DescriptorHandle m_compositionTable;
 
 	// Noise texture
 	Luna::TexturePtr m_noiseTexture;

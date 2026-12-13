@@ -82,8 +82,11 @@ void TerrainTessellationApp::Render()
 	context.SetRootSignature(m_skyRootSignature);
 	context.SetGraphicsPipeline(m_skyPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
-	context.SetResources(m_skyResources);
+	context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors());
+	for (uint32_t i = 0; i < (uint32_t)m_skyTables.size(); ++i)
+	{
+		context.SetDescriptorTable(i, m_skyTables[i]);
+	}
 
 	m_skyModel->Render(context);
 
@@ -91,7 +94,10 @@ void TerrainTessellationApp::Render()
 	context.SetRootSignature(m_terrainRootSignature);
 	context.SetGraphicsPipeline(m_terrainPipeline);
 
-	context.SetResources(m_terrainResources);
+	for (uint32_t i = 0; i < (uint32_t)m_terrainTables.size(); ++i)
+	{
+		context.SetDescriptorTable(i, m_terrainTables[i]);
+	}
 
 	context.SetIndexBuffer(m_terrainIndices);
 	context.SetVertexBuffer(0, m_terrainVertices);
@@ -132,7 +138,7 @@ void TerrainTessellationApp::CreateDeviceDependentResources()
 
 	InitTerrain();
 
-	InitResourceSets();
+	InitDescriptors();
 }
 
 
@@ -252,24 +258,18 @@ void TerrainTessellationApp::InitConstantBuffers()
 }
 
 
-void TerrainTessellationApp::InitResourceSets()
+void TerrainTessellationApp::InitDescriptors()
 {
-	m_skyResources.Initialize(m_skyRootSignature);
-	m_skyResources.SetCBV(0, 0, m_skyConstantBuffer);
-	m_skyResources.SetSRV(1, 0, m_skyTexture);
-	m_skyResources.SetSampler(2, 0, m_samplerLinearWrap);
+	m_skyTables[0] = AllocateDescriptorTable(m_skyRootSignature, 0, { m_skyConstantBuffer });
+	m_skyTables[1] = AllocateDescriptorTable(m_skyRootSignature, 1, { m_skyTexture });
+	m_skyTables[2] = AllocateDescriptorTable(m_skyRootSignature, 2, { m_samplerLinearWrap });
 
-	m_terrainResources.Initialize(m_terrainRootSignature);
-	m_terrainResources.SetCBV(0, 0, m_terrainConstantBuffer);
-	m_terrainResources.SetSRV(0, 0, m_terrainHeightMap);
-	m_terrainResources.SetSampler(1, 0, m_samplerLinearMirror);
-	m_terrainResources.SetCBV(2, 0, m_terrainConstantBuffer);
-	m_terrainResources.SetSRV(2, 0, m_terrainHeightMap);
-	m_terrainResources.SetSRV(3, 0, m_terrainHeightMap);
-	m_terrainResources.SetSRV(3, 1, m_terrainTextureArray);
-	m_terrainResources.SetSampler(4, 0, m_samplerLinearMirror);
-	m_terrainResources.SetSampler(5, 0, m_samplerLinearMirror);
-	m_terrainResources.SetSampler(5, 1, m_samplerLinearWrap);
+	m_terrainTables[0] = AllocateDescriptorTable(m_terrainRootSignature, 0, { m_terrainConstantBuffer, m_terrainHeightMap });
+	m_terrainTables[1] = AllocateDescriptorTable(m_terrainRootSignature, 1, { m_samplerLinearMirror });
+	m_terrainTables[2] = AllocateDescriptorTable(m_terrainRootSignature, 2, { m_terrainConstantBuffer, m_terrainHeightMap });
+	m_terrainTables[3] = AllocateDescriptorTable(m_terrainRootSignature, 3, { m_terrainHeightMap, m_terrainTextureArray });
+	m_terrainTables[4] = AllocateDescriptorTable(m_terrainRootSignature, 4, { m_samplerLinearMirror });
+	m_terrainTables[5] = AllocateDescriptorTable(m_terrainRootSignature, 5, { m_samplerLinearMirror, m_samplerLinearWrap });
 }
 
 

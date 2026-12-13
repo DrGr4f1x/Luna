@@ -35,7 +35,7 @@ protected:
 	void InitRootSignatures();
 	void InitPipelines();
 	void InitRenderTargets();
-	void InitDescriptorSets();
+	void InitDescriptors();
 
 	void LoadAssets();
 
@@ -79,9 +79,9 @@ protected:
 	RadialBlurConstants m_radialBlurConstants{};
 	Luna::GpuBufferPtr m_radialBlurConstantBuffer;
 
-	// Descriptor sets
-	Luna::DescriptorSetPtr m_sceneSrvDescriptorSet;
-	Luna::DescriptorSetPtr m_blurCbvSrvDescriptorSet;
+	// Descriptor tables
+	Luna::DescriptorHandle m_sceneSrvTable;
+	Luna::DescriptorHandle m_blurCbvSrvTable;
 
 	// Assets
 	Luna::ModelPtr m_model;
