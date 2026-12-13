@@ -19,7 +19,6 @@
 #include "ColorBuffer12.h"
 #include "DepthBuffer12.h"
 #include "DescriptorHeap12.h"
-#include "DescriptorSet12.h"
 #include "DeviceCaps12.h"
 #include "DeviceManager12.h"
 #include "GpuBuffer12.h"
@@ -57,20 +56,17 @@ Device::Device(ID3D12Device* device, D3D12MA::Allocator* allocator)
 }
 
 
-DescriptorHeapPtr Device::CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers)
+DescriptorHeapPtr Device::CreateDescriptorHeap(const Luna::DescriptorHeapDesc& descriptorHeapDesc)
 {
-	auto descriptorHeap = make_shared<DescriptorHeap>();
+	return CreateDescriptorHeap12(descriptorHeapDesc);
+}
 
-	const uint32_t numResources = numImages + numBuffers;
-	descriptorHeap->m_resourceHeap.heap = CreateDescriptorHeapInternal(numResources, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, true);
-	descriptorHeap->m_resourceHeap.numDescriptors = numResources;
-	
-	descriptorHeap->m_samplerHeap.heap = CreateDescriptorHeapInternal(numSamplers, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, true);
-	descriptorHeap->m_samplerHeap.numDescriptors = numSamplers;
 
-	descriptorHeap->Initialize();
-
-	return descriptorHeap;
+DescriptorPilePtr Device::CreateDescriptorPile(const Luna::DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve)
+{
+	auto descriptorPile = CreateDescriptorHeap12(descriptorHeapDesc);
+	descriptorPile->SetReserve(reserve);
+	return descriptorPile;
 }
 
 
@@ -500,7 +496,7 @@ Luna::GpuBufferPtr Device::CreateGpuBuffer(const GpuBufferDesc& gpuBufferDescIn)
 }
 
 
-Luna::RootSignaturePtr Device::CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc)
+Luna::RootSignaturePtr Device::CreateRootSignature(const RootSignatureDesc& rootSignatureDesc)
 {
 	std::vector<D3D12_ROOT_PARAMETER1> d3d12RootParameters;
 
@@ -662,17 +658,11 @@ Luna::RootSignaturePtr Device::CreateRootSignature(DescriptorHeapPtr descriptorH
 		}
 	};
 
-	uint32_t descriptorTableBitmap{ 0 };
-	uint32_t samplerTableBitmap{ 0 };
-	std::vector<uint32_t> descriptorTableSize;
-	descriptorTableSize.reserve(16);
-
 	// Calculate hash
 	size_t hashCode = 0;
 	for (uint32_t param = 0; param < d3d12RootSignatureDesc.Desc_1_1.NumParameters; ++param)
 	{
 		const D3D12_ROOT_PARAMETER1& rootParam = d3d12RootSignatureDesc.Desc_1_1.pParameters[param];
-		descriptorTableSize.push_back(0);
 
 		if (rootParam.ParameterType == D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE)
 		{
@@ -680,21 +670,6 @@ Luna::RootSignaturePtr Device::CreateRootSignature(DescriptorHeapPtr descriptorH
 
 			hashCode = Utility::HashState(rootParam.DescriptorTable.pDescriptorRanges,
 				rootParam.DescriptorTable.NumDescriptorRanges, hashCode);
-
-			// We keep track of sampler descriptor tables separately from CBV_SRV_UAV descriptor tables
-			if (rootParam.DescriptorTable.pDescriptorRanges->RangeType == D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER)
-			{
-				samplerTableBitmap |= (1 << param);
-			}
-			else
-			{
-				descriptorTableBitmap |= (1 << param);
-			}
-
-			for (uint32_t tableRange = 0; tableRange < rootParam.DescriptorTable.NumDescriptorRanges; ++tableRange)
-			{
-				descriptorTableSize[param] += rootParam.DescriptorTable.pDescriptorRanges[tableRange].NumDescriptors;
-			}
 		}
 		else
 		{
@@ -761,20 +736,6 @@ Luna::RootSignaturePtr Device::CreateRootSignature(DescriptorHeapPtr descriptorH
 	rootSignature->m_device = this;
 	rootSignature->m_desc = rootSignatureDesc;
 	rootSignature->m_rootSignature = pRootSignature;
-	rootSignature->m_descriptorTableBitmap = descriptorTableBitmap;
-	rootSignature->m_samplerTableBitmap = samplerTableBitmap;
-	rootSignature->m_descriptorTableSizes = descriptorTableSize;
-	rootSignature->SetDescriptorHeap(descriptorHeap);
-
-	uint32_t rootIndex = 0;
-	for (const auto rootParameter : rootSignatureDesc.rootParameters)
-	{
-		if (rootParameter.parameterType == RootParameterType::Table)
-		{
-			rootSignature->m_descriptorOffsetTables[rootIndex] = make_shared<DescriptorOffsetTable>(rootParameter);
-		}
-		++rootIndex;
-	}
 
 	return rootSignature;
 }
@@ -954,23 +915,6 @@ QueryHeapPtr Device::CreateQueryHeap(const QueryHeapDesc& queryHeapDesc)
 	queryHeap->m_desc = queryHeapDesc;
 	queryHeap->m_heap = pQueryHeap;
 	return queryHeap;
-}
-
-
-DescriptorSetPtr Device::CreateDescriptorSet(const DescriptorSetDesc& descriptorSetDesc)
-{
-	auto descriptorSet = std::make_shared<DescriptorSet>(this, descriptorSetDesc.rootParameter);
-
-	descriptorSet->m_device = this;
-	for (uint32_t i = 0; i < MaxDescriptorsPerTable; ++i)
-	{
-		descriptorSet->m_descriptors[i].ptr = D3D12_GPU_VIRTUAL_ADDRESS_UNKNOWN;
-	}
-	descriptorSet->m_descriptorHandle = descriptorSetDesc.descriptorHandle;
-	descriptorSet->m_numDescriptors = descriptorSetDesc.numDescriptors;
-	descriptorSet->m_isSamplerTable = descriptorSetDesc.isSamplerTable;
-
-	return descriptorSet;
 }
 
 
@@ -1814,6 +1758,34 @@ wil::com_ptr<ID3D12DescriptorHeap> Device::CreateDescriptorHeapInternal(uint32_t
 	SetDebugName(heap.get(), format("DescriptorAllocator [{}]", type));
 
 	return heap;
+}
+
+
+shared_ptr<DescriptorHeap> Device::CreateDescriptorHeap12(const Luna::DescriptorHeapDesc& descriptorHeapDesc)
+{
+	assert(descriptorHeapDesc.numDescriptors > 0);
+
+	const D3D12_DESCRIPTOR_HEAP_TYPE d3d12Type = (descriptorHeapDesc.type == DescriptorHeapType::Sampler)
+		? D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER
+		: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+
+	auto descriptorHeap = make_shared<DescriptorHeap>();
+
+	descriptorHeap->m_d3d12Device = m_device.get();
+	descriptorHeap->m_heap = CreateDescriptorHeapInternal(descriptorHeapDesc.numDescriptors, d3d12Type, true);
+	descriptorHeap->m_type = descriptorHeapDesc.type;
+	descriptorHeap->m_d3d12Type = d3d12Type;
+	descriptorHeap->m_numDescriptors = descriptorHeapDesc.numDescriptors;
+	descriptorHeap->m_increment = m_device->GetDescriptorHandleIncrementSize(d3d12Type);
+	descriptorHeap->m_firstCpuHandle = descriptorHeap->m_heap->GetCPUDescriptorHandleForHeapStart();
+	descriptorHeap->m_firstGpuHandle = descriptorHeap->m_heap->GetGPUDescriptorHandleForHeapStart();
+
+	if (!descriptorHeapDesc.name.empty())
+	{
+		SetDebugName(descriptorHeap->m_heap.get(), descriptorHeapDesc.name);
+	}
+
+	return descriptorHeap;
 }
 
 

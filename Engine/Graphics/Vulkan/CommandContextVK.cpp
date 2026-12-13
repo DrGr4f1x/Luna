@@ -13,12 +13,10 @@
 #include "CommandContextVK.h"
 
 #include "Graphics\PipelineState.h"
-#include "Graphics\ResourceSet.h"
 
 #include "ColorBufferVK.h"
 #include "DepthBufferVK.h"
 #include "DescriptorHeapVK.h"
-#include "DescriptorSetVK.h"
 #include "DeviceManagerVK.h"
 #include "DeviceVK.h"
 #include "GpuBufferVK.h"
@@ -156,7 +154,6 @@ CommandContextVK::CommandContextVK(CVkDevice* device, CommandListType type)
 	m_useDeviceAddressCommands = GetVulkanDevice()->UseDeviceAddressCommands();
 
 	ZeroMemory(m_currentDescriptorBuffers, sizeof(m_currentDescriptorBuffers));
-	ZeroMemory(m_currentDescriptorHeaps, sizeof(m_currentDescriptorHeaps));
 
 	m_maxPushDataSize = uint32_t(GetVulkanDevice()->GetDeviceCaps().descriptorHeap.maxPushDataSize);
 
@@ -231,8 +228,6 @@ void CommandContextVK::Reset()
 
 	m_graphicsRootSignature = nullptr;
 	m_computeRootSignature = nullptr;
-	m_isGraphicsRootSignatureParsed = false;
-	m_isComputeRootSignatureParsed = false;
 
 	m_renderingArea.offset.x = -1;
 	m_renderingArea.offset.y = -1;
@@ -240,7 +235,8 @@ void CommandContextVK::Reset()
 	m_renderingArea.extent.height = 0;
 
 	ZeroMemory(m_currentDescriptorBuffers, sizeof(m_currentDescriptorBuffers));
-	ZeroMemory(m_currentDescriptorHeaps, sizeof(m_currentDescriptorHeaps));
+
+	ResetDescriptorBufferOffsets();
 
 	ZeroMemory(m_pushData.get(), m_maxPushDataSize);
 	m_pushDataCurrentSize = 0;
@@ -320,31 +316,32 @@ uint64_t CommandContextVK::Flush(bool bWaitForCompletion)
 	// samplers are rebound.  Dynamic descriptors (SetSRV, etc.) are re-bound before the next draw or
 	// dispatch.  Other root arguments (descriptor sets, constants, root views), viewports, and scissors
 	// are NOT restored on the descriptor buffer path and must be set again.
-			BindDescriptorHeaps();
+	if (m_useDescriptorHeaps)
+	{
+		BindDescriptorHeaps();
+	}
+	else
+	{
 		BindDescriptorBuffers();
+	}
 
 	const IRootSignature* graphicsRootSignature = m_graphicsRootSignature;
 	const IRootSignature* computeRootSignature = m_computeRootSignature;
-	const bool isGraphicsRootSignatureParsed = m_isGraphicsRootSignatureParsed;
-	const bool isComputeRootSignatureParsed = m_isComputeRootSignatureParsed;
 	m_graphicsRootSignature = nullptr;
 	m_computeRootSignature = nullptr;
 	if (graphicsRootSignature)
 	{
 		SetRootSignature(CommandListType::Graphics, graphicsRootSignature);
-		m_isGraphicsRootSignatureParsed = isGraphicsRootSignatureParsed;
 	}
 	else if (computeRootSignature)
 	{
 		SetRootSignature(CommandListType::Compute, computeRootSignature);
-		m_isComputeRootSignatureParsed = isComputeRootSignatureParsed;
 	}
 
 	if (m_useDescriptorHeaps)
 	{
-		// Push data (root constants, root views, and descriptor table indices, including dynamic
-		// descriptor tables) is CPU-side state, so just push all of it again.  The dynamic descriptor
-		// pages stay valid until Finish.
+		// Push data (root constants, root views, and descriptor table indices) is CPU-side state, so just
+		// push all of it again
 		m_pushDataDirty = m_pushDataCurrentSize > 0;
 	}
 
@@ -403,7 +400,9 @@ uint64_t CommandContextVK::Finish(bool bWaitForCompletion)
 	queueVK->DiscardCommandBuffer(fenceValue, m_commandBuffer);
 	m_commandBuffer = VK_NULL_HANDLE;
 
+	// Recycle dynamic allocations
 	m_cpuLinearAllocator.CleanupUsedPages(fenceValue);
+	m_rootDescriptorAllocator.CleanupUsedPages(fenceValue);
 
 	if (bWaitForCompletion)
 	{
@@ -707,8 +706,10 @@ DynAlloc CommandContextVK::ReserveUploadMemory(size_t sizeInBytes)
 }
 
 
-void CommandContextVK::ClearUAV(IGpuBuffer* gpuBuffer)
+void CommandContextVK::ClearUAV(IGpuBuffer* gpuBuffer, DescriptorHandle uavHandle)
 {
+	(void)uavHandle;
+
 	GpuBuffer* gpuBufferVK = (GpuBuffer*)gpuBuffer;
 	assert(gpuBufferVK != nullptr);
 
@@ -1000,20 +1001,21 @@ void CommandContextVK::SetRootSignature(CommandListType type, const IRootSignatu
 
 	VkPipelineLayout pipelineLayout = m_useDescriptorHeaps ? VK_NULL_HANDLE : rootSignatureVK->GetPipelineLayout();
 
+	// A new root signature invalidates the tables and root descriptors set for the old one
+	const IRootSignature* currentRootSignature = m_graphicsRootSignature ? m_graphicsRootSignature : m_computeRootSignature;
+	if (rootSignature != currentRootSignature)
+	{
+		ResetDescriptorBufferOffsets();
+	}
+
 	if (type == CommandListType::Graphics)
 	{
 		m_computePipelineLayout = VK_NULL_HANDLE;
 		m_computeRootSignature = nullptr;
-		m_isComputeRootSignatureParsed = false;
 
 		m_graphicsPipelineLayout = pipelineLayout;
-
-		if (m_graphicsRootSignature != rootSignature)
-		{
-			m_graphicsRootSignature = rootSignature;
-			m_isGraphicsRootSignatureParsed = false;
-		}
-
+		m_graphicsRootSignature = rootSignature;
+		
 		// Bind static samplers, if needed
 		if (rootSignatureVK->GetDescriptorManagement() == DescriptorManagement::Buffer)
 		{
@@ -1033,15 +1035,9 @@ void CommandContextVK::SetRootSignature(CommandListType type, const IRootSignatu
 	{
 		m_graphicsPipelineLayout = VK_NULL_HANDLE;
 		m_graphicsRootSignature = nullptr;
-		m_isGraphicsRootSignatureParsed = false;
 
 		m_computePipelineLayout = pipelineLayout;
-
-		if (m_computeRootSignature != rootSignature)
-		{
-			m_computeRootSignature = rootSignature;
-			m_isComputeRootSignatureParsed = false;
-		}
+		m_computeRootSignature = rootSignature;
 
 		// Bind static samplers, if needed
 		if (rootSignatureVK->GetDescriptorManagement() == DescriptorManagement::Buffer)
@@ -1056,7 +1052,7 @@ void CommandContextVK::SetRootSignature(CommandListType type, const IRootSignatu
 					m_computePipelineLayout,
 					bufferRootSignature->GetStaticSamplerDescriptorSetIndex());
 			}
-			}
+		}
 	}
 
 	const uint32_t numRootParameters = rootSignature->GetNumRootParameters();
@@ -1074,6 +1070,12 @@ void CommandContextVK::SetRootSignature(CommandListType type, const IRootSignatu
 
 		m_pushDataCurrentSize = heapRootSignature->GetPushDataSize();
 		m_pushDataDirty = false;
+
+		// Embedded (static) samplers live in the bound sampler heap's reserved range
+		if (heapRootSignature->HasStaticSamplers())
+		{
+			EnsureSamplerHeapBound();
+		}
 	}
 }
 
@@ -1212,30 +1214,36 @@ void CommandContextVK::SetShadingRate(ShadingRate shadingRate, const ShadingRate
 }
 
 
-void CommandContextVK::BindDescriptorHeap(IDescriptorHeap* descriptorHeap)
+void CommandContextVK::SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap)
 {
-	IDescriptorHeapVK* descriptorHeapVK = (IDescriptorHeapVK*)descriptorHeap;
-	const auto descriptorManagement = descriptorHeapVK->GetDescriptorManagement();
+	const DescriptorHeapType types[] = { DescriptorHeapType::Resource, DescriptorHeapType::Sampler };
+	IDescriptorHeap* heaps[] = { resourceHeap, samplerHeap };
 
-	if (descriptorManagement == DescriptorManagement::Heap)
+	for (uint32_t i = 0; i < 2; ++i)
 	{
-		DescriptorHeapType types[] = { DescriptorHeapType::Resource, DescriptorHeapType::Sampler };
-		VkBindHeapInfoEXT bindInfos[] = {
-			descriptorHeapVK->GetBindInfo(types[0]),
-			descriptorHeapVK->GetBindInfo(types[1])
-		};
+		if (heaps[i] == nullptr)
+		{
+			continue;
+		}
 
-		SetDescriptorHeaps(types, bindInfos);
+		const auto* descriptorHeapVK = (const DescriptorHeapBase*)heaps[i];
+		assert(descriptorHeapVK->GetType() == types[i]);
+
+		if (descriptorHeapVK->GetDescriptorManagement() == DescriptorManagement::Heap)
+		{
+			assert(m_useDescriptorHeaps);
+			SetDescriptorHeap(types[i], ((const DescriptorHeap*)descriptorHeapVK)->GetBindInfo());
+		}
+		else
+		{
+			assert(!m_useDescriptorHeaps);
+			SetDescriptorBuffer(types[i], descriptorHeapVK->GetBuffer());
+		}
 	}
-	else
-	{
-		DescriptorHeapType types[] = { DescriptorHeapType::Resource, DescriptorHeapType::Sampler };
-		VkBuffer buffers[] = { 
-			descriptorHeapVK->GetBuffer(types[0]),
-			descriptorHeapVK->GetBuffer(types[1])
-		};
 
-		SetDescriptorBuffers(types, buffers);
+	if (m_useDescriptorHeaps && samplerHeap == nullptr)
+	{
+		EnsureSamplerHeapBound();
 	}
 }
 
@@ -1380,29 +1388,59 @@ void CommandContextVK::SetRootUAV(CommandListType type, uint32_t rootIndex, cons
 }
 
 
-void CommandContextVK::SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet)
+void CommandContextVK::SetDescriptorTable(CommandListType type, uint32_t rootIndex, DescriptorHandle firstDescriptor)
 {
-	SetDescriptors_Internal(type, rootIndex, descriptorSet);
-}
+	assert(type == CommandListType::Graphics || type == CommandListType::Compute);
+	assert(firstDescriptor.IsValid());
 
+	const auto* descriptorHeapVK = (const DescriptorHeapBase*)firstDescriptor.heap;
+	assert(firstDescriptor.index < descriptorHeapVK->Count());
 
-void CommandContextVK::SetResources(CommandListType type, ResourceSet& resourceSet)
-{
-	BeginEvent("SetResources");
-
-	const uint32_t numDescriptorSets = resourceSet.GetNumDescriptorSets();
-	for (uint32_t i = 0; i < numDescriptorSets; ++i)
+	// Bind the table's heap if it isn't already (the other heap type stays bound)
+	if (!IsDescriptorHeapBound(descriptorHeapVK))
 	{
-		// Skip null entries, which are for root constants or buffers
-		if (resourceSet[i] == nullptr)
-		{
-			continue;
-		}
-
-		SetDescriptors_Internal(type, i, resourceSet[i].get());
+		const bool isSamplerHeap = descriptorHeapVK->GetType() == DescriptorHeapType::Sampler;
+		SetDescriptorHeaps(isSamplerHeap ? nullptr : firstDescriptor.heap, isSamplerHeap ? firstDescriptor.heap : nullptr);
 	}
 
-	EndEvent();
+	assert_msg(IsDescriptorHeapBound(descriptorHeapVK), "SetDescriptorTable: the table's heap is not bound (see SetDescriptorHeaps)");
+
+	const IRootSignature* rootSignature = GetRootSignature(type);
+	assert(rootSignature != nullptr);
+	assert(rootSignature->GetRootParameter(rootIndex).parameterType == RootParameterType::Table);
+	assert(rootSignature->GetRootParameter(rootIndex).IsSamplerTable() == (descriptorHeapVK->GetType() == DescriptorHeapType::Sampler));
+
+	if (m_useDescriptorHeaps)
+	{
+		// The table is just a heap index in push data; the root signature's binding mappings do the rest
+		const auto* heapRootSignature = (const HeapRootSignature*)rootSignature;
+		const uint32_t pushOffset = heapRootSignature->GetPushDataEntry(rootIndex, 0).offset;
+		const uint32_t heapIndex = firstDescriptor.index;
+		SetPushData(pushOffset, &heapIndex, sizeof(heapIndex));
+	}
+	else
+	{
+		const auto* bufferRootSignature = (const BufferRootSignature*)rootSignature;
+		const auto* descriptorBuffer = (const DescriptorBuffer*)descriptorHeapVK;
+		assert(descriptorBuffer->ValidateTable(firstDescriptor.index, bufferRootSignature, rootIndex));
+		(void)bufferRootSignature;
+		(void)descriptorBuffer;
+
+		// Binding slot 0 holds the resource descriptor buffer, slot 1 the sampler descriptor buffer
+		const uint32_t bufferIndex = (descriptorHeapVK->GetType() == DescriptorHeapType::Sampler) ? 1 : 0;
+		const VkDeviceSize offset = descriptorHeapVK->GetOffset(firstDescriptor.index);
+
+		m_tableOffsets[rootIndex] = TableOffset{ .valid = true, .bufferIndex = bufferIndex, .offset = offset };
+
+		vkCmdSetDescriptorBufferOffsetsEXT(
+			m_commandBuffer,
+			m_isRayTracingPipelineBound ? VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR : GetBindPoint(type),
+			GetPipelineLayout(type),
+			rootIndex,
+			1,
+			&bufferIndex,
+			&offset);
+	}
 }
 
 
@@ -1702,71 +1740,24 @@ void CommandContextVK::DispatchIndirect(const IGpuBuffer* argumentBuffer, uint64
 }
 
 
-static bool UseSeparateDynamicDescriptorBufferSlots()
+void CommandContextVK::SetDescriptorBuffer(DescriptorHeapType bufferType, VkBuffer buffer)
 {
-	// The dynamic descriptor buffers get their own binding slots (2 and 3) if the device can bind two
-	// resource and two sampler descriptor buffers at once.  Otherwise they share slots 0 and 1 with the
-	// application's descriptor buffers, and binding one displaces the other.
-	static const bool separateSlots = []()
-	{
-			const auto& caps = GetVulkanDevice()->GetDeviceCaps().descriptorBuffer;
-			return caps.maxResourceDescriptorBufferBindings >= 2 &&
-				caps.maxSamplerDescriptorBufferBindings >= 2 &&
-				caps.maxDescriptorBufferBindings >= 4;
-		}();
-
-	return separateSlots;
-}
-
-
-uint32_t CommandContextVK::GetDynamicDescriptorBufferSlot(DescriptorHeapType bufferType)
-{
-	const uint32_t firstSlot = UseSeparateDynamicDescriptorBufferSlots() ? 2 : 0;
-	return firstSlot + (uint32_t)bufferType;
-}
-
-
-void CommandContextVK::SetDynamicDescriptorBuffer(uint32_t slot, VkBuffer descriptorBuffer)
-{
+	const uint32_t slot = (uint32_t)bufferType;
 	assert(slot < MaxDescriptorBufferSlots);
 
-	if (m_currentDescriptorBuffers[slot] != descriptorBuffer)
+	if (m_currentDescriptorBuffers[slot] != buffer)
 	{
-		m_currentDescriptorBuffers[slot] = descriptorBuffer;
+		m_currentDescriptorBuffers[slot] = buffer;
 		BindDescriptorBuffers();
 	}
 }
 
 
-void CommandContextVK::SetDescriptorBuffers(std::span<DescriptorHeapType> bufferTypes, std::span<VkBuffer> buffers)
-{
-	bool anyChanged = false;
-
-	assert(bufferTypes.size() == buffers.size());
-
-	for (size_t i = 0; i < buffers.size(); ++i)
-	{
-		// The application's descriptor buffers use slots 0 (resource) and 1 (sampler)
-		const uint32_t slot = (uint32_t)bufferTypes[i];
-
-		if (m_currentDescriptorBuffers[slot] != buffers[i])
-		{
-			m_currentDescriptorBuffers[slot] = buffers[i];
-			anyChanged = true;
-		}
-	}
-
-	if (anyChanged)
-	{
-		BindDescriptorBuffers();
-	}
-}
-
-
-void CommandContextVK::SetDescriptorHeap(DescriptorHeapType type, VkBindHeapInfoEXT bindInfo)
+void CommandContextVK::SetDescriptorHeap(DescriptorHeapType type, const VkBindHeapInfoEXT& bindInfo)
 {
 	const uint32_t index = (uint32_t)type;
 
+	// Only rebind heaps that changed; binding a heap can be expensive on some implementations
 	if (!Compare(m_currentDescriptorHeapBindings[index], bindInfo))
 	{
 		m_currentDescriptorHeapBindings[index] = bindInfo;
@@ -1775,35 +1766,29 @@ void CommandContextVK::SetDescriptorHeap(DescriptorHeapType type, VkBindHeapInfo
 }
 
 
-void CommandContextVK::SetDescriptorHeaps(std::span<DescriptorHeapType> types, std::span<VkBindHeapInfoEXT> bindInfos)
+bool CommandContextVK::IsDescriptorHeapBound(const DescriptorHeapBase* descriptorHeap) const
 {
-	bool changed[2] = { false, false };
+	const uint32_t index = (uint32_t)descriptorHeap->GetType();
 
-	assert(types.size() == bindInfos.size());
-
-	for (size_t i = 0; i < bindInfos.size(); ++i)
+	if (descriptorHeap->GetDescriptorManagement() == DescriptorManagement::Heap)
 	{
-		const uint32_t index = (uint32_t)types[i];
-
-		if (!Compare(m_currentDescriptorHeapBindings[index], bindInfos[i]))
-		{
-			m_currentDescriptorHeapBindings[index] = bindInfos[i];
-			changed[index] = true;
-		}
+		return Compare(m_currentDescriptorHeapBindings[index], ((const DescriptorHeap*)descriptorHeap)->GetBindInfo());
 	}
-
-	// Only rebind heaps that changed; binding a heap can be expensive on some implementations
-	if (changed[0] || changed[1])
+	else
 	{
-		BindDescriptorHeaps(changed[0], changed[1]);
+		return m_currentDescriptorBuffers[index] == descriptorHeap->GetBuffer();
 	}
 }
 
 
-bool CommandContextVK::IsDescriptorHeapBound(const IDescriptorHeapVK* descriptorHeap) const
+void CommandContextVK::EnsureSamplerHeapBound()
 {
-	return Compare(m_currentDescriptorHeapBindings[0], descriptorHeap->GetBindInfo(DescriptorHeapType::Resource)) &&
-		Compare(m_currentDescriptorHeapBindings[1], descriptorHeap->GetBindInfo(DescriptorHeapType::Sampler));
+	assert(m_useDescriptorHeaps);
+
+	if (m_currentDescriptorHeapBindings[1].heapRange.address == 0)
+	{
+		SetDescriptorHeap(DescriptorHeapType::Sampler, GetVulkanDevice()->GetDefaultSamplerHeap()->GetBindInfo());
+	}
 }
 
 
@@ -1901,46 +1886,6 @@ void CommandContextVK::BuildAccelerationStructure_Internal(const RayTracingBuild
 }
 
 
-void CommandContextVK::SetDescriptors_Internal(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet)
-{
-	assert(type == CommandListType::Graphics || type == CommandListType::Compute);
-
-	auto descriptorSetVK = (IDescriptorSetVK*)descriptorSet;
-	assert(descriptorSetVK != nullptr);
-
-	if (descriptorSetVK->GetDescriptorManagement() == DescriptorManagement::Heap)
-	{
-		auto heapDescriptorSet = (HeapDescriptorSet*)descriptorSetVK;
-
-		const auto& pushData = heapDescriptorSet->GetPushData();
-		for (const auto data : pushData)
-		{
-			assert(data.offset != ~0u);
-			assert(data.value != ~0u);
-			SetPushData(data.offset, &data.value, sizeof(data.value));
-		}
-	}
-	else
-	{
-		auto bufferDescriptorSet = (BufferDescriptorSet*)descriptorSetVK;
-
-		// The application's descriptor buffers are bound at slots 0 (resource) and 1 (sampler)
-		uint32_t bufferIndex = bufferDescriptorSet->IsSamplerSet() ? 1 : 0;
-		VkDeviceSize offset = bufferDescriptorSet->GetDescriptorBufferOffset();
-
-		vkCmdSetDescriptorBufferOffsetsEXT(
-			m_commandBuffer,
-			m_isRayTracingPipelineBound ? VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR : GetBindPoint(type),
-			GetPipelineLayout(type),
-			rootIndex,
-			1,
-			&bufferIndex,
-			&offset
-		);
-	}
-}
-
-
 void CommandContextVK::BindDescriptorBuffers()
 {
 	// vkCmdBindDescriptorBuffersEXT binds pBindingInfos[i] to slot i, so bind every slot up to the last
@@ -1984,6 +1929,9 @@ void CommandContextVK::BindDescriptorBuffers()
 	}
 
 	vkCmdBindDescriptorBuffersEXT(m_commandBuffer, numSlots, bindingInfos);
+
+	// Binding descriptor buffers invalidates the offsets set before
+	RestoreDescriptorBufferOffsets();
 }
 
 
@@ -2179,57 +2127,145 @@ const IRootSignature* CommandContextVK::GetRootSignature(CommandListType type) c
 
 void CommandContextVK::SetRootBufferForDescriptorBuffer(CommandListType type, const BufferRootSignature* bufferRootSignature, uint32_t rootIndex, const GpuBuffer* gpuBuffer, size_t offsetInBytes)
 {
-	VkDescriptorBufferInfo info{
-		.buffer		= gpuBuffer->GetBuffer(),
-		.offset		= offsetInBytes,
-		.range		= VK_WHOLE_SIZE
+	const RootParameter& rootParameter = bufferRootSignature->GetRootParameter(rootIndex);
+	const auto& caps = GetVulkanDevice()->GetDeviceCaps();
+	const auto& descriptorSizes = caps.descriptorBuffer.descriptorSize;
+
+	assert(offsetInBytes <= gpuBuffer->GetBufferSize());
+
+	VkDescriptorAddressInfoEXT addressInfo{
+		.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_ADDRESS_INFO_EXT,
+		.address = gpuBuffer->GetGpuAddress() + offsetInBytes,
+		.range = gpuBuffer->GetBufferSize() - offsetInBytes,
+		.format = VK_FORMAT_UNDEFINED
 	};
 
-	const bool isAccelerationStructure = bufferRootSignature->GetRootParameter(rootIndex).isAccelerationStructure;
-	const auto rootParameterType = bufferRootSignature->GetRootParameter(rootIndex).parameterType;
+	VkDescriptorGetInfoEXT getInfo{ .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT };
+	size_t descriptorSize = 0;
 
-	const uint32_t binding = bufferRootSignature->GetPushDescriptorBinding(rootIndex);
-	assert(binding != (uint32_t)-1);
-
-	const VkDescriptorType descriptorType = isAccelerationStructure ?
-		VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR :
-		RootParameterTypeToVulkanDescriptorType(rootParameterType);
-
-	VkWriteDescriptorSet writeDescriptor{
-		.sType				= VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-		.dstBinding			= binding + GetRegisterShift(rootParameterType),
-		.dstArrayElement	= 0,
-		.descriptorCount	= 1,
-		.descriptorType		= descriptorType,
-		.pBufferInfo		= &info
-	};
-
-	// Bind acceleration structure descriptor info, if needed
-	VkAccelerationStructureKHR accelerationStructure = VK_NULL_HANDLE;
-	VkWriteDescriptorSetAccelerationStructureKHR descriptorAccelerationStructureInfo{ VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR };
-	if (isAccelerationStructure)
+	if (rootParameter.isAccelerationStructure)
 	{
-		accelerationStructure = gpuBuffer->GetAccelerationStructure();
-
-		descriptorAccelerationStructureInfo.accelerationStructureCount = 1;
-		descriptorAccelerationStructureInfo.pAccelerationStructures = &accelerationStructure;
-		writeDescriptor.pNext = &descriptorAccelerationStructureInfo;
+		getInfo.type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+		getInfo.data.accelerationStructure = gpuBuffer->GetAccelerationStructureDeviceAddress();
+		descriptorSize = descriptorSizes.accelerationStructure;
+	}
+	else
+	{
+		getInfo.type = RootParameterTypeToVulkanDescriptorType(rootParameter.parameterType);
+		if (getInfo.type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
+		{
+			// Like a D3D12 root CBV, the view runs to the end of the buffer (up to the device limit)
+			addressInfo.range = std::min<VkDeviceSize>(addressInfo.range, caps.memory.constantBufferMaxRange);
+			getInfo.data.pUniformBuffer = &addressInfo;
+			descriptorSize = descriptorSizes.uniformBuffer;
+		}
+		else
+		{
+			assert(getInfo.type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+			addressInfo.range = std::min<VkDeviceSize>(addressInfo.range, caps.memory.storageBufferMaxRange);
+			getInfo.data.pStorageBuffer = &addressInfo;
+			descriptorSize = descriptorSizes.storageBuffer;
+		}
 	}
 
-	const uint32_t pushDescriptorSetIndex = bufferRootSignature->GetPushDescriptorSetIndex();
-	assert(pushDescriptorSetIndex != (uint32_t)-1);
+	RootDescriptor& rootDescriptor = m_rootDescriptors[rootIndex];
+	assert(descriptorSize > 0 && descriptorSize <= MaxRootDescriptorSize);
+	vkGetDescriptorEXT(m_device->Get(), &getInfo, descriptorSize, rootDescriptor.data.data());
+	rootDescriptor.size = (uint32_t)descriptorSize;
+	rootDescriptor.valid = true;
 
-	VkPushDescriptorSetInfo pushInfo{
-		.sType					= VK_STRUCTURE_TYPE_PUSH_DESCRIPTOR_SET_INFO,
-		.pNext					= nullptr,
-		.stageFlags				= m_shaderStages[rootIndex],
-		.layout					= GetPipelineLayout(type),
-		.set					= pushDescriptorSetIndex,
-		.descriptorWriteCount	= 1,
-		.pDescriptorWrites		= &writeDescriptor
-	};
+	WriteRootDescriptor(type, bufferRootSignature, rootIndex);
+}
 
-	vkCmdPushDescriptorSet2(m_commandBuffer, &pushInfo);
+
+void CommandContextVK::WriteRootDescriptor(CommandListType type, const BufferRootSignature* bufferRootSignature, uint32_t rootIndex)
+{
+	const RootDescriptor& rootDescriptor = m_rootDescriptors[rootIndex];
+	assert(rootDescriptor.valid);
+
+	// Copy the descriptor into a set's worth of transient descriptor memory
+	const VkDeviceSize descriptorOffset = bufferRootSignature->GetRootDescriptorOffset(rootIndex);
+	const VkDeviceSize setSize = std::max(bufferRootSignature->GetRootDescriptorSetSize(rootIndex), descriptorOffset + rootDescriptor.size);
+	const size_t alignment = (size_t)GetVulkanDevice()->GetDeviceCaps().descriptorBuffer.descriptorBufferOffsetAlignment;
+
+	DynAlloc allocation = m_rootDescriptorAllocator.Allocate((size_t)setSize, alignment);
+
+	// If the allocation is in a new page, bind it.  Binding descriptor buffers invalidates the offsets
+	// set before, and the other root descriptors live in the old page, so BindDescriptorBuffers sets
+	// the table offsets again and writes every root descriptor (this one included) to the new page.
+	VkBuffer page = (VkBuffer)allocation.resource;
+	if (m_currentDescriptorBuffers[RootDescriptorBufferSlot] != page)
+	{
+		m_currentDescriptorBuffers[RootDescriptorBufferSlot] = page;
+		BindDescriptorBuffers();
+		return;
+	}
+
+	memcpy((std::byte*)allocation.dataPtr + descriptorOffset, rootDescriptor.data.data(), rootDescriptor.size);
+
+	// Point the root parameter's descriptor set at it
+	const uint32_t bufferIndex = RootDescriptorBufferSlot;
+	const VkDeviceSize offset = (VkDeviceSize)allocation.offset;
+
+	vkCmdSetDescriptorBufferOffsetsEXT(
+		m_commandBuffer,
+		m_isRayTracingPipelineBound ? VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR : GetBindPoint(type),
+		GetPipelineLayout(type),
+		rootIndex,
+		1,
+		&bufferIndex,
+		&offset);
+}
+
+
+void CommandContextVK::RestoreDescriptorBufferOffsets()
+{
+	const IRootSignature* rootSignature = m_graphicsRootSignature ? m_graphicsRootSignature : m_computeRootSignature;
+	if (m_useDescriptorHeaps || rootSignature == nullptr)
+	{
+		return;
+	}
+
+	const CommandListType type = m_graphicsRootSignature ? CommandListType::Graphics : CommandListType::Compute;
+	const auto* bufferRootSignature = (const BufferRootSignature*)rootSignature;
+
+	for (uint32_t rootIndex = 0; rootIndex < (uint32_t)m_tableOffsets.size(); ++rootIndex)
+	{
+		const TableOffset& tableOffset = m_tableOffsets[rootIndex];
+		if (tableOffset.valid)
+		{
+			vkCmdSetDescriptorBufferOffsetsEXT(
+				m_commandBuffer,
+				m_isRayTracingPipelineBound ? VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR : GetBindPoint(type),
+				GetPipelineLayout(type),
+				rootIndex,
+				1,
+				&tableOffset.bufferIndex,
+				&tableOffset.offset);
+		}
+	}
+
+	for (uint32_t rootIndex = 0; rootIndex < (uint32_t)m_rootDescriptors.size(); ++rootIndex)
+	{
+		if (m_rootDescriptors[rootIndex].valid)
+		{
+			WriteRootDescriptor(type, bufferRootSignature, rootIndex);
+		}
+	}
+}
+
+
+void CommandContextVK::ResetDescriptorBufferOffsets()
+{
+	for (auto& tableOffset : m_tableOffsets)
+	{
+		tableOffset.valid = false;
+	}
+
+	for (auto& rootDescriptor : m_rootDescriptors)
+	{
+		rootDescriptor.valid = false;
+	}
 }
 
 

@@ -13,7 +13,6 @@
 #include "Graphics\DescriptorHeap.h"
 #include "Graphics\GraphicsCommon.h"
 #include "Graphics\PipelineState.h"
-#include "Graphics\ResourceSet.h"
 #include "Graphics\Texture.h"
 
 
@@ -38,7 +37,8 @@ public:
 	void Update();
 	void Render(GraphicsContext& context);
 
-	void SetDescriptorHeap(DescriptorHeapPtr descriptorHeap);
+	// Descriptor piles the overlay allocates its descriptors from.  If not set, it creates its own.
+	void SetDescriptorPiles(DescriptorPilePtr resourcePile, DescriptorPilePtr samplerPile);
 
 	void CreateDeviceDependentResources();
 	void CreateWindowSizeDependentResources();
@@ -63,8 +63,8 @@ protected:
 	void InitRootSignature();
 	void InitPipeline();
 	void InitFontTex();
-	void InitDescriptorHeap();
-	void InitResourceSet();
+	void InitDescriptorPiles();	
+	void InitDescriptors();
 
 	void UpdateConstantBuffer();
 
@@ -93,9 +93,12 @@ protected:
 	VSConstants m_vsConstants{};
 	GpuBufferPtr m_vsConstantBuffer;
 
-	DescriptorHeapPtr m_descriptorHeap;
+	DescriptorPilePtr m_resourcePile;
+	DescriptorPilePtr m_samplerPile;
 
-	ResourceSet	m_resources;
+	uint32_t m_cbvIndex{ IDescriptorPile::InvalidIndex };
+	uint32_t m_fontSrvIndex{ IDescriptorPile::InvalidIndex };
+	uint32_t m_fontSamplerIndex{ IDescriptorPile::InvalidIndex };
 
 	GLFWwindow* m_window{ nullptr };
 	GraphicsApi m_api{ GraphicsApi::D3D12 };

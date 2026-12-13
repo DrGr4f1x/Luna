@@ -94,10 +94,9 @@ void TextureApp::Render()
 	context.SetRootSignature(m_rootSignature);
 	context.SetGraphicsPipeline(m_graphicsPipeline);
 
-	context.BindDescriptorHeap(GetDefaultDescriptorHeap());
-
 	context.SetRootCBV(0, m_constantBuffer);
-	context.SetDescriptors(1, m_srvDescriptorSet);
+	context.SetDescriptorHeaps(GetResourceDescriptors());
+	context.SetDescriptorTable(1, GetResourceDescriptors()->GetHandle(m_srvIndex));
 
 	context.SetPrimitiveTopology(PrimitiveTopology::TriangleList);
 	context.SetVertexBuffer(0, m_vertexBuffer);
@@ -137,7 +136,7 @@ void TextureApp::CreateDeviceDependentResources()
 	UpdateConstantBuffer();
 	InitRootSignature();
 	LoadAssets();
-	InitDescriptorSet();
+	InitDescriptors();
 }
 
 
@@ -208,9 +207,10 @@ void TextureApp::InitPipelineState()
 }
 
 
-void TextureApp::InitDescriptorSet()
+void TextureApp::InitDescriptors()
 {
-	m_srvDescriptorSet = m_rootSignature->CreateDescriptorSet(1, m_texture);
+	m_srvIndex = GetResourceDescriptors()->Allocate();
+	GetResourceDescriptors()->SetSRV(m_srvIndex, m_texture);
 }
 
 

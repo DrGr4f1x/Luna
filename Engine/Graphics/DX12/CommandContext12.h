@@ -18,15 +18,6 @@
 using namespace Microsoft::WRL;
 
 
-namespace Luna
-{
-
-// Forward declarations
-class DescriptorSetHandleType;
-
-} // namespace Luna
-
-
 namespace Luna::DX12
 {
 
@@ -68,7 +59,7 @@ public:
 	DynAlloc ReserveUploadMemory(size_t sizeInBytes) override;
 
 	// Graphics context
-	void ClearUAV(IGpuBuffer* gpuBuffer) override;
+	void ClearUAV(IGpuBuffer* gpuBuffer, DescriptorHandle uavHandle) override;
 	//void ClearUAV(IColorBuffer* colorBuffer) override;
 	void ClearColor(IColorBuffer* colorBuffer) override;
 	void ClearColor(IColorBuffer* colorBuffer, Color clearColor) override;
@@ -104,7 +95,7 @@ public:
 	void SetShadingRate(ShadingRate shadingRate, const ShadingRateCombiner shadingRateCombiners[2]) override;
 
 	// Descriptor heaps
-	void BindDescriptorHeap(IDescriptorHeap* descriptorHeap) override;
+	void SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap) override;
 
 	// Root constants
 	void SetConstantArray(CommandListType type, uint32_t rootIndex, uint32_t numConstants, const void* constants, uint32_t offset) override;
@@ -120,8 +111,7 @@ public:
 	void SetRootUAV(CommandListType type, uint32_t rootIndex, const IGpuBuffer* gpuBuffer, size_t offsetInBytes) override;
 
 	// Descriptor tables
-	void SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet) override;
-	void SetResources(CommandListType type, ResourceSet& resourceSet) override;
+	void SetDescriptorTable(CommandListType type, uint32_t rootIndex, DescriptorHandle firstDescriptor) override;
 
 	void SetIndexBuffer(const IGpuBuffer* gpuBuffer) override;
 	void SetVertexBuffer(uint32_t slot, const IGpuBuffer* gpuBuffer) override;
@@ -161,12 +151,6 @@ protected:
 	void InitializeBuffer_Internal(IGpuBuffer* destBuffer, const void* bufferData, size_t numBytes, size_t offset) override;
 	void InitializeTexture_Internal(ITexture* destTexture, const TextureInitializer& texInit) override;
 	void BuildAccelerationStructure_Internal(const RayTracingBuildInfoBase* buildInfo) override;
-	void SetDescriptors_Internal(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet);
-
-	uint32_t GetSrvDescriptorOffset(CommandListType type, uint32_t rootIndex, uint32_t descriptorRegister);
-	uint32_t GetUavDescriptorOffset(CommandListType type, uint32_t rootIndex, uint32_t descriptorRegister);
-	uint32_t GetCbvDescriptorOffset(CommandListType type, uint32_t rootIndex, uint32_t descriptorRegister);
-	uint32_t GetSamplerDescriptorOffset(CommandListType type, uint32_t rootIndex, uint32_t descriptorRegister);
 
 private:
 	void BindDescriptorHeaps();

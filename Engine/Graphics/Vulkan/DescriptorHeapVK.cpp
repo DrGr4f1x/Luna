@@ -12,8 +12,11 @@
 
 #include "DescriptorHeapVK.h"
 
-#include "DeviceManagerVK.h"
+#include "DescriptorSetLayoutVK.h"
+#include "DescriptorVK.h"
 #include "DeviceVK.h"
+#include "RootSignatureVK.h"
+#include "VulkanUtil.h"
 
 using namespace std;
 
@@ -21,238 +24,215 @@ using namespace std;
 namespace Luna::VK
 {
 
-static bool IsResourceDescriptorClass(DescriptorClass descriptorClass)
+DescriptorHeapBase::~DescriptorHeapBase()
 {
-	using enum DescriptorClass;
-
-	return descriptorClass == Image || descriptorClass == Buffer;
-}
-
-
-DescriptorHeap::~DescriptorHeap()
-{
-	vmaUnmapMemory(m_resourceState.descriptorHeap->GetAllocator(), m_resourceState.descriptorHeap->GetAllocation());
-	vmaUnmapMemory(m_samplerState.descriptorHeap->GetAllocator(), m_samplerState.descriptorHeap->GetAllocation());
-}
-
-
-DescriptorAllocation DescriptorHeap::AllocateDescriptorMemory(DescriptorHeapType heapType, VkDescriptorSetLayout vkDescriptorSetLayout)
-{
-	assert(false);
-	return DescriptorAllocation{};
-}
-
-
-DescriptorAllocation DescriptorHeap::AllocateDescriptors(DescriptorClass descriptorClass, uint32_t numDescriptors)
-{
-	const auto& caps = m_device->GetDeviceCaps();
-
-	std::byte* mem = (descriptorClass == DescriptorClass::Sampler) ?
-		m_samplerState.bufferHead :
-		m_resourceState.bufferHead;
-
-	uint32_t offset = 0;
-
-	if (IsResourceDescriptorClass(descriptorClass))
+	if (m_buffer && m_mappedMemory != nullptr)
 	{
-		if (descriptorClass == DescriptorClass::Image)
-		{
-			assert(m_numAllocatedImageDescriptors + numDescriptors <= m_numImageDescriptors);
+		vmaUnmapMemory(m_buffer->GetAllocator(), m_buffer->GetAllocation());
+		m_mappedMemory = nullptr;
+	}
+}
 
-			mem += m_imageDescriptorOffset;
-			mem += m_numAllocatedImageDescriptors * GetImageDescriptorSize();
-			offset = m_numAllocatedImageDescriptors;
-			m_numAllocatedImageDescriptors += numDescriptors;
+
+VkBuffer DescriptorHeapBase::GetBuffer() const noexcept
+{
+	return m_buffer->Get();
+}
+
+
+void DescriptorHeapBase::CopyRawDescriptor(size_t byteOffset, const IDescriptor* descriptor)
+{
+	assert(descriptor != nullptr);
+
+	const Descriptor* descriptorVK = (const Descriptor*)descriptor;
+	const size_t rawSize = descriptorVK->GetRawDescriptorSize();
+	assert_msg(rawSize > 0, "Descriptor has not been created");
+	assert(byteOffset + rawSize <= m_sizeInBytes);
+
+	descriptorVK->CopyRawDescriptor(m_mappedMemory + byteOffset);
+}
+
+
+void DescriptorHeap::WriteDescriptor(uint32_t index, const IDescriptor* descriptor)
+{
+	assert(index < m_numDescriptors);
+	assert(((const Descriptor*)descriptor)->GetRawDescriptorSize() <= m_stride);
+
+	CopyRawDescriptor(GetOffset(index), descriptor);
+}
+
+
+bool DescriptorBuffer::ValidateTable(uint32_t index, const BufferRootSignature* rootSignature, uint32_t rootIndex) const
+{
+	const DescriptorSetLayout* layout = rootSignature->GetDescriptorSetLayout(rootIndex);
+	assert(layout != nullptr);
+
+	shared_lock lock(m_tableMutex);
+
+	if (const TableLayout* table = FindTable(index))
+	{
+		if (table->start != index)
+		{
+			LogError(LogVulkan) << "SetDescriptorTable: heap index " << index << " is inside a table that starts at " << table->start << endl;
+			return false;
+		}
+
+		if (table->layoutHash != layout->GetHashCode())
+		{
+			LogError(LogVulkan) << "SetDescriptorTable: the table at heap index " << index << " was allocated for a different table layout than root parameter " << rootIndex << endl;
+			return false;
+		}
+
+		return true;
+	}
+
+	// Not a recorded table, so its descriptors are at the uniform stride.  That only matches the set layout
+	// for a table holding a single descriptor at binding offset 0.
+	const RootParameter& rootParameter = rootSignature->GetRootParameter(rootIndex);
+	if (rootParameter.GetNumDescriptors() != 1)
+	{
+		LogError(LogVulkan) << "SetDescriptorTable: root parameter " << rootIndex << " holds " << rootParameter.GetNumDescriptors()
+			<< " descriptors, so its table must be allocated with IDescriptorPile::AllocateTable on the descriptor buffer path" << endl;
+		return false;
+	}
+
+	const auto& range = rootParameter.table[0];
+	const uint32_t binding = range.startRegister + GetRegisterShift(range.descriptorType);
+	if (layout->GetBindingOffset(binding) != 0)
+	{
+		LogError(LogVulkan) << "SetDescriptorTable: root parameter " << rootIndex << " has a nonzero binding offset, so its table must be allocated with IDescriptorPile::AllocateTable" << endl;
+		return false;
+	}
+
+	return true;
+}
+
+
+void DescriptorBuffer::WriteDescriptor(uint32_t index, const IDescriptor* descriptor)
+{
+	assert(index < m_numDescriptors);
+
+	size_t byteOffset = GetOffset(index);
+
+	{
+		shared_lock lock(m_tableMutex);
+
+		if (const TableLayout* table = FindTable(index))
+		{
+			const uint32_t slot = index - table->start;
+			assert_msg(slot < table->numDescriptors, "Heap index %u is in the padding of the table at %u, not one of its descriptors", index, table->start);
+
+			const auto run = find_if(table->runs.begin(), table->runs.end(),
+				[slot](const BindingRun& r) { return slot >= r.firstSlot && slot < r.firstSlot + r.numSlots; });
+			assert(run != table->runs.end());
+
+			const size_t rawSize = ((const Descriptor*)descriptor)->GetRawDescriptorSize();
+			byteOffset = GetOffset(table->start) + run->bindingOffset + (size_t)(slot - run->firstSlot) * rawSize;
 		}
 		else
 		{
-			assert(m_numAllocatedBufferDescriptors + numDescriptors <= m_numBufferDescriptors);
-
-			mem += m_bufferDescriptorOffset;
-			mem += m_numAllocatedBufferDescriptors * GetBufferDescriptorSize();
-			offset = m_numAllocatedBufferDescriptors;
-			m_numAllocatedBufferDescriptors += numDescriptors;
+			assert(((const Descriptor*)descriptor)->GetRawDescriptorSize() <= m_stride);
 		}
 	}
-	else
-	{
-		assert(m_numAllocatedSamplerDescriptors + numDescriptors <= m_numSamplerDescriptors);
 
-		mem += m_samplerDescriptorOffset;
-		mem += m_numAllocatedSamplerDescriptors * GetSamplerDescriptorSize();
-		offset = m_numAllocatedSamplerDescriptors;
-		m_numAllocatedSamplerDescriptors += numDescriptors;
+	CopyRawDescriptor(byteOffset, descriptor);
+}
+
+
+uint32_t DescriptorBuffer::GetTableFootprint(const IRootSignature* rootSignature, uint32_t rootIndex, uint32_t numDescriptors) const
+{
+	const auto* bufferRootSignature = (const BufferRootSignature*)rootSignature;
+	const DescriptorSetLayout* layout = bufferRootSignature->GetDescriptorSetLayout(rootIndex);
+	assert(layout != nullptr);
+
+	size_t sizeInBytes = layout->GetDescriptorSetSize();
+
+	// A variable-sized array shorter than its declared maximum only needs room for the descriptors in use.
+	// Size it by the largest descriptor, since the type size isn't known here.
+	const RootParameter& rootParameter = rootSignature->GetRootParameter(rootIndex);
+	if (numDescriptors != rootParameter.GetNumDescriptors())
+	{
+		const auto runs = ComputeBindingRuns(bufferRootSignature, rootIndex, numDescriptors);
+		const auto& lastRun = runs.back();
+		sizeInBytes = (size_t)lastRun.bindingOffset + (size_t)lastRun.numSlots * m_device->GetDeviceCaps().descriptorBuffer.descriptorSize.largest;
 	}
 
-	return DescriptorAllocation{
-		.mem = mem,
-		.offsetInBytes = 0,
-		.offsetInItems = offset
+	const uint32_t footprint = (uint32_t)Math::DivideByMultiple(sizeInBytes, m_stride);
+	return std::max(footprint, numDescriptors);
+}
+
+
+void DescriptorBuffer::OnTableAllocated(uint32_t start, uint32_t numDescriptors, uint32_t footprint, const IRootSignature* rootSignature, uint32_t rootIndex)
+{
+	const auto* bufferRootSignature = (const BufferRootSignature*)rootSignature;
+
+	TableLayout table{
+		.start = start,
+		.numDescriptors = numDescriptors,
+		.footprint = footprint,
+		.layoutHash = bufferRootSignature->GetDescriptorSetLayout(rootIndex)->GetHashCode(),
+		.runs = ComputeBindingRuns(bufferRootSignature, rootIndex, numDescriptors)
 	};
+
+	unique_lock lock(m_tableMutex);
+
+	// Allocation is serialized by the pile, but OnTableAllocated isn't, so keep the list sorted
+	auto it = upper_bound(m_tables.begin(), m_tables.end(), start, [](uint32_t s, const TableLayout& t) { return s < t.start; });
+	m_tables.insert(it, std::move(table));
 }
 
 
-VkBuffer DescriptorHeap::GetBuffer(DescriptorHeapType heapType) const
+vector<DescriptorBuffer::BindingRun> DescriptorBuffer::ComputeBindingRuns(const BufferRootSignature* rootSignature, uint32_t rootIndex, uint32_t numDescriptors) const
 {
-	return (heapType == DescriptorHeapType::Resource) ?
-		m_resourceState.descriptorHeap->Get() :
-		m_samplerState.descriptorHeap->Get();
-}
+	const RootParameter& rootParameter = rootSignature->GetRootParameter(rootIndex);
+	const DescriptorSetLayout* layout = rootSignature->GetDescriptorSetLayout(rootIndex);
 
+	vector<BindingRun> runs;
 
-VkBindHeapInfoEXT DescriptorHeap::GetBindInfo(DescriptorHeapType heapType) const
-{
-	return (heapType == DescriptorHeapType::Resource) ?
-		m_resourceState.bindInfo :
-		m_samplerState.bindInfo;
-}
-
-
-DynamicDescriptorPage DescriptorHeap::RequestDynamicPage(DescriptorClass descriptorClass)
-{
-	DynamicPagePool& pool = m_dynamicPagePools[(uint32_t)descriptorClass];
-	assert(pool.numPages > 0);
-
-	auto deviceManager = GetVulkanDeviceManager();
-
-	unique_lock<mutex> lock(m_dynamicPageMutex);
-
-	while (pool.availablePages.empty())
+	uint32_t slot = 0;
+	for (const auto& range : rootParameter.table)
 	{
-		// Recycle pages the GPU is done with
-		while (!pool.retiredPages.empty() && deviceManager->IsFenceComplete(pool.retiredPages.front().first))
-		{
-			pool.availablePages.push(pool.retiredPages.front().second);
-			pool.retiredPages.pop();
-		}
-
-		if (!pool.availablePages.empty())
+		if (slot >= numDescriptors)
 		{
 			break;
 		}
 
-		// Every page is either in flight on the GPU, or held by a context that is still recording.
-		// Wait for the oldest in-flight page.  If there isn't one, the dynamic region is too small
-		// for the number of simultaneously recording contexts.
-		if (pool.retiredPages.empty())
+		// Only the last range can be shortened (variable-sized array)
+		const uint32_t rangeCount = std::min(range.numDescriptors, numDescriptors - slot);
+		const uint32_t baseBinding = range.startRegister + GetRegisterShift(range.descriptorType);
+		const bool isArray = HasAnyFlag(range.flags, DescriptorRangeFlags::Array | DescriptorRangeFlags::VariableSizedArray);
+
+		if (isArray)
 		{
-			LogFatal(LogVulkan) << "Out of dynamic descriptor pages; all pages are held by recording command contexts" << endl;
-			return DynamicDescriptorPage{};
+			runs.push_back(BindingRun{ .firstSlot = slot, .numSlots = rangeCount, .bindingOffset = layout->GetBindingOffset(baseBinding) });
+		}
+		else
+		{
+			// Each descriptor of a non-array range is its own binding (see Device::CreateDescriptorSetLayout)
+			for (uint32_t i = 0; i < rangeCount; ++i)
+			{
+				runs.push_back(BindingRun{ .firstSlot = slot + i, .numSlots = 1, .bindingOffset = layout->GetBindingOffset(baseBinding + i) });
+			}
 		}
 
-		const uint64_t fenceValue = pool.retiredPages.front().first;
-		lock.unlock();
-		LogWarning(LogVulkan) << "Out of dynamic descriptor pages, waiting for the GPU" << endl;
-		deviceManager->WaitForFence(fenceValue);
-		lock.lock();
+		slot += rangeCount;
 	}
 
-	const uint32_t pageIndex = pool.availablePages.front();
-	pool.availablePages.pop();
-
-	const uint32_t pageOffset = pageIndex * pool.pageSize;
-
-	return DynamicDescriptorPage{
-		.pageIndex		= pageIndex,
-		.firstIndex		= pool.firstIndex + pageOffset,
-		.numDescriptors	= pool.pageSize,
-		.mem			= pool.mem + pageOffset * pool.descriptorSize
-	};
+	return runs;
 }
 
 
-void DescriptorHeap::DiscardDynamicPages(DescriptorClass descriptorClass, uint64_t fenceValue, const vector<uint32_t>& pageIndices)
+const DescriptorBuffer::TableLayout* DescriptorBuffer::FindTable(uint32_t index) const
 {
-	DynamicPagePool& pool = m_dynamicPagePools[(uint32_t)descriptorClass];
-
-	lock_guard<mutex> lock(m_dynamicPageMutex);
-
-	for (const uint32_t pageIndex : pageIndices)
+	// Last table that starts at or before index
+	auto it = upper_bound(m_tables.begin(), m_tables.end(), index, [](uint32_t i, const TableLayout& t) { return i < t.start; });
+	if (it == m_tables.begin())
 	{
-		pool.retiredPages.push(make_pair(fenceValue, pageIndex));
+		return nullptr;
 	}
-}
 
-
-void DescriptorHeap::InitDynamicPagePool(DescriptorClass descriptorClass, uint32_t firstIndex, uint32_t pageSize, uint32_t numPages, size_t descriptorSize, std::byte* mem)
-{
-	DynamicPagePool& pool = m_dynamicPagePools[(uint32_t)descriptorClass];
-
-	pool.firstIndex = firstIndex;
-	pool.pageSize = pageSize;
-	pool.numPages = numPages;
-	pool.descriptorSize = descriptorSize;
-	pool.mem = mem;
-
-	for (uint32_t i = 0; i < numPages; ++i)
-	{
-		pool.availablePages.push(i);
-	}
-}
-
-
-size_t DescriptorHeap::GetImageDescriptorSize() const
-{
-	return m_device->GetDeviceCaps().descriptorHeap.imageDescriptorSize;
-}
-
-
-size_t DescriptorHeap::GetBufferDescriptorSize() const
-{
-	return m_device->GetDeviceCaps().descriptorHeap.bufferDescriptorSize;
-}
-
-
-size_t DescriptorHeap::GetSamplerDescriptorSize() const
-{
-	return m_device->GetDeviceCaps().descriptorHeap.samplerDescriptorSize;
-}
-
-
-DescriptorBuffer::~DescriptorBuffer()
-{
-	vmaUnmapMemory(m_resourceBuffer.descriptorBuffer->GetAllocator(), m_resourceBuffer.descriptorBuffer->GetAllocation());
-	vmaUnmapMemory(m_samplerBuffer.descriptorBuffer->GetAllocator(), m_samplerBuffer.descriptorBuffer->GetAllocation());
-}
-
-
-DescriptorAllocation DescriptorBuffer::AllocateDescriptorMemory(DescriptorHeapType heapType, VkDescriptorSetLayout vkDescriptorSetLayout)
-{
-	BufferState& bufferState = (heapType == DescriptorHeapType::Resource) ?
-		m_resourceBuffer :
-		m_samplerBuffer;
-
-	VkDeviceSize size{ 0 };
-	vkGetDescriptorSetLayoutSizeEXT(m_device->GetVulkanDevice(), vkDescriptorSetLayout, &size);
-
-	size_t alignedSize = Math::AlignUp(size, bufferState.alignment);
-	assert(bufferState.freeSpace >= alignedSize);
-
-	std::byte* allocation = bufferState.bufferHead;
-	bufferState.bufferHead += alignedSize;
-
-	bufferState.freeSpace -= alignedSize;
-
-	return DescriptorAllocation{
-		.mem			= allocation,
-		.offsetInBytes	= (size_t)(allocation - bufferState.initialHead),
-		.offsetInItems	= 0
-	};
-}
-
-
-DescriptorAllocation DescriptorBuffer::AllocateDescriptors(DescriptorClass descriptorClass, uint32_t numDescriptors)
-{
-	assert(false);
-	return DescriptorAllocation{};
-}
-
-
-VkBuffer DescriptorBuffer::GetBuffer(DescriptorHeapType heapType) const
-{
-	return (heapType == DescriptorHeapType::Resource) ? 
-		m_resourceBuffer.descriptorBuffer->Get() :
-		m_samplerBuffer.descriptorBuffer->Get();
+	--it;
+	return (index < it->start + it->footprint) ? &(*it) : nullptr;
 }
 
 } // namespace Luna::VK

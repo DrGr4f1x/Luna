@@ -25,6 +25,7 @@ class BufferRootSignature;
 class ColorBuffer;
 class ComputeContext;
 class DepthBuffer;
+class DescriptorHeapBase;
 class GpuBuffer;
 class GraphicsContext;
 class HeapRootSignature;
@@ -91,7 +92,7 @@ public:
 
 	DynAlloc ReserveUploadMemory(size_t sizeInBytes) override;
 
-	void ClearUAV(IGpuBuffer* gpuBuffer) override;
+	void ClearUAV(IGpuBuffer* gpuBuffer, DescriptorHandle uavHandle) override;
 	//void ClearUAV(IColorBuffer* colorBuffer) override;
 	void ClearColor(IColorBuffer* colorBuffer) override;
 	void ClearColor(IColorBuffer* colorBuffer, Color clearColor) override;
@@ -127,7 +128,7 @@ public:
 	void SetShadingRate(ShadingRate shadingRate, const ShadingRateCombiner shadingRateCombiners[2]) override;
 
 	// Descriptor heaps
-	void BindDescriptorHeap(IDescriptorHeap* descriptorHeap);
+	void SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap) override;
 
 	// Push constants
 	void SetConstantArray(CommandListType type, uint32_t rootIndex, uint32_t numConstants, const void* constants, uint32_t offset) override;
@@ -143,8 +144,7 @@ public:
 	void SetRootUAV(CommandListType type, uint32_t rootIndex, const IGpuBuffer* gpuBuffer, size_t offsetInBytes) override;
 
 	// Descriptor tables
-	void SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet) override;
-	void SetResources(CommandListType type, ResourceSet& resourceSet) override;
+	void SetDescriptorTable(CommandListType type, uint32_t rootIndex, DescriptorHandle firstDescriptor) override;
 
 	void SetIndexBuffer(const IGpuBuffer* gpuBuffer) override;
 	void SetVertexBuffer(uint32_t slot, const IGpuBuffer* gpuBuffer) override;
@@ -174,16 +174,12 @@ public:
 
 	// Platform-specific methods
 
-	// Descriptor buffers.  Binding slots 0 and 1 hold the application's resource and sampler descriptor
-	// buffers (BindDescriptorHeap).  When the device has enough descriptor buffer bindings, slots 2 and 3
-	// hold the dynamic descriptor buffers, so they don't displace the application's buffers.
-	void SetDescriptorBuffers(std::span<DescriptorHeapType> bufferTypes, std::span<VkBuffer> buffers);
-	void SetDynamicDescriptorBuffer(uint32_t slot, VkBuffer descriptorBuffer);
-	static uint32_t GetDynamicDescriptorBufferSlot(DescriptorHeapType bufferType);
+	// Descriptor buffers (descriptor buffer path).  Binding slot 0 holds the resource descriptor buffer and
+	// slot 1 the sampler descriptor buffer.
+	void SetDescriptorBuffer(DescriptorHeapType bufferType, VkBuffer buffer);
 
-	void SetDescriptorHeap(DescriptorHeapType heapType, VkBindHeapInfoEXT bindInfo);
-	void SetDescriptorHeaps(std::span<DescriptorHeapType> heapTypes, std::span<VkBindHeapInfoEXT> bindInfos);
-	bool IsDescriptorHeapBound(const IDescriptorHeapVK* descriptorHeap) const;
+	// Descriptor heaps (descriptor heap path)
+	void SetDescriptorHeap(DescriptorHeapType heapType, const VkBindHeapInfoEXT& bindInfo);
 
 	VkCommandBuffer GetCommandBuffer() const noexcept { return m_commandBuffer; }
 
@@ -193,10 +189,14 @@ private:
 	void InitializeBuffer_Internal(IGpuBuffer* destBuffer, const void* bufferData, size_t numBytes, size_t offset) override;
 	void InitializeTexture_Internal(ITexture* texture, const TextureInitializer& texInit) override;
 	void BuildAccelerationStructure_Internal(const RayTracingBuildInfoBase* buildInfo) override;
-	void SetDescriptors_Internal(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet);
 
 	void BindDescriptorBuffers();
 	void BindDescriptorHeaps(bool bindResourceHeap = true, bool bindSamplerHeap = true);
+
+	// Binds the device's default sampler heap if the application hasn't bound one (descriptor heap path)
+	void EnsureSamplerHeapBound();
+
+	bool IsDescriptorHeapBound(const DescriptorHeapBase* descriptorHeap) const;
 
 	void SetRenderingArea(uint32_t width, uint32_t height);
 	void SetRenderingArea(const ColorBuffer& colorBuffer);
@@ -230,6 +230,9 @@ private:
 
 	// Descriptor buffer
 	void SetRootBufferForDescriptorBuffer(CommandListType type, const BufferRootSignature* rootSignature, uint32_t rootIndex, const GpuBuffer* gpuBuffer, size_t offsetInBytes);
+	void WriteRootDescriptor(CommandListType type, const BufferRootSignature* rootSignature, uint32_t rootIndex);
+	void RestoreDescriptorBufferOffsets();
+	void ResetDescriptorBufferOffsets();
 
 	// Descriptor heap
 	void SetRootBufferForDescriptorHeap(const HeapRootSignature* rootSignature, uint32_t rootIndex, const GpuBuffer* gpuBuffer, size_t offsetInBytes);
@@ -270,13 +273,38 @@ private:
 	VkPrimitiveTopology m_primitiveTopology{ VK_PRIMITIVE_TOPOLOGY_MAX_ENUM };
 	bool m_isRayTracingPipelineBound{ false };
 
-	// Descriptor buffers, by binding slot (see SetDescriptorBuffers)
-	static constexpr uint32_t MaxDescriptorBufferSlots{ 4 };
+	// Descriptor buffers, by binding slot: 0 holds the bound resource heap, 1 the sampler heap (see
+	// SetDescriptorBuffer), and 2 the current page of transient root descriptors.
+	static constexpr uint32_t MaxDescriptorBufferSlots{ 3 };
+	static constexpr uint32_t RootDescriptorBufferSlot{ 2 };
 	VkBuffer m_currentDescriptorBuffers[MaxDescriptorBufferSlots];
+
+	// Root CBVs/SRVs/UAVs on the descriptor buffer path.  Each is a descriptor set of its own, written to
+	// transient descriptor memory.  The descriptors are kept so they can be written again if that memory
+	// moves to a new page (see WriteRootDescriptor).
+	static constexpr size_t MaxRootDescriptorSize{ 256 };
+	struct RootDescriptor
+	{
+		bool valid{ false };
+		uint32_t size{ 0 };
+		std::array<std::byte, MaxRootDescriptorSize> data;
+	};
+	std::array<RootDescriptor, MaxRootParameters> m_rootDescriptors;
+
+	// Descriptor table offsets on the descriptor buffer path.  Binding descriptor buffers invalidates the
+	// offsets set before, so they're kept to be set again (see RestoreDescriptorBufferOffsets).
+	struct TableOffset
+	{
+		bool valid{ false };
+		uint32_t bufferIndex{ 0 };
+		VkDeviceSize offset{ 0 };
+	};
+	std::array<TableOffset, MaxRootParameters> m_tableOffsets;
+	LinearAllocator m_rootDescriptorAllocator{ LinearAllocatorType::ResourceDescriptors };
+
 
 	// Descriptor heaps
 	bool m_useDescriptorHeaps{ false };
-	VkBuffer m_currentDescriptorHeaps[2];
 	VkBindHeapInfoEXT m_currentDescriptorHeapBindings[2];
 
 	// Push data
@@ -291,8 +319,6 @@ private:
 
 	const IRootSignature* m_graphicsRootSignature{ nullptr };
 	const IRootSignature* m_computeRootSignature{ nullptr };
-	bool m_isComputeRootSignatureParsed{ false };
-	bool m_isGraphicsRootSignatureParsed{ false };
 
 	LinearAllocator m_cpuLinearAllocator;
 };

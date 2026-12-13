@@ -85,9 +85,6 @@ public:
 	// IRootSignatureVK API
 	DescriptorManagement GetDescriptorManagement() const final { return DescriptorManagement::Buffer; }
 
-	// IRootSignature API
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex) const override;
-
 	VkPipelineLayout GetPipelineLayout() const final { return m_pipelineLayout->Get(); }
 
 	// Descriptor buffer API
@@ -100,8 +97,11 @@ public:
 
 	uint32_t GetStaticSamplerDescriptorSetIndex() const noexcept { return m_staticSamplerDescriptorSetIndex; }
 
-	uint32_t GetPushDescriptorSetIndex() const noexcept { return m_pushDescriptorSetIndex; }
-	uint32_t GetPushDescriptorBinding(uint32_t rootParamIndex) const noexcept;
+	// Root CBVs/SRVs/UAVs each get a descriptor set (at their root index) holding one descriptor, which
+	// the command context writes to transient descriptor buffer memory.  These give the set's size and
+	// the descriptor's offset in it.
+	VkDeviceSize GetRootDescriptorSetSize(uint32_t rootParamIndex) const noexcept { return m_rootDescriptorSetSizes[rootParamIndex]; }
+	VkDeviceSize GetRootDescriptorOffset(uint32_t rootParamIndex) const noexcept { return m_rootDescriptorOffsets[rootParamIndex]; }
 
 private:
 	Device* m_device{ nullptr };
@@ -115,9 +115,9 @@ private:
 	std::vector<SamplerPtr> m_staticSamplers;
 	uint32_t m_staticSamplerDescriptorSetIndex{ ~0u };
 
-	// Push descriptors
-	uint32_t m_pushDescriptorSetIndex{ (uint32_t)-1 };
-	std::unordered_map<uint32_t, uint32_t> m_pushDescriptorBindingMap;
+	// Root descriptors (indexed by root parameter; zero for other parameter types)
+	std::vector<VkDeviceSize> m_rootDescriptorSetSizes;
+	std::vector<VkDeviceSize> m_rootDescriptorOffsets;
 };
 
 
@@ -128,9 +128,6 @@ class HeapRootSignature : public IRootSignatureVK
 public:
 	// IRootSignatureVK API
 	DescriptorManagement GetDescriptorManagement() const final { return DescriptorManagement::Heap; }
-
-	// IRootSignature API
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex) const override;
 
 	VkPipelineLayout GetPipelineLayout() const final { return VK_NULL_HANDLE; }
 
@@ -145,6 +142,8 @@ public:
 	// Shader set and binding mapping
 	const ShaderSetAndBindingMapping& GetShaderSetAndBindingMapping() const { return m_shaderSetAndBindingMapping; }
 
+	bool HasStaticSamplers() const noexcept { return !m_desc.staticSamplers.empty(); }
+
 private:
 	Device* m_device{ nullptr };
 
@@ -154,9 +153,6 @@ private:
 
 	// Shader set and binding mapping
 	ShaderSetAndBindingMapping m_shaderSetAndBindingMapping;
-
-	// Register offset maps
-	std::vector<HeapDescriptorBindingMapPtr> m_registerOffsetMaps;
 };
 
 } // namespace Luna::VK

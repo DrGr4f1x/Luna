@@ -11,20 +11,12 @@
 #pragma once
 
 #include "Graphics\GraphicsCommon.h"
-#include "Graphics\DescriptorSet.h"
 #include "Graphics\Sampler.h"
 
 namespace Luna
 {
 
-// Forward declarations
-class IDescriptorHeap;
-class IDescriptorSet;
-class IResourceSet;
-
-using DescriptorHeapPtr = std::shared_ptr<IDescriptorHeap>;
-
-inline const uint32_t APPEND_REGISTER{ ~0u };
+inline constexpr uint32_t APPEND_REGISTER{ ~0u };
 
 struct DescriptorRange
 {
@@ -498,43 +490,23 @@ class IRootSignature
 public:
 	virtual ~IRootSignature() = default;
 
-	virtual DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex) const = 0;
-
-	// Helpers to initialize a descriptor set with a single descriptor source
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, ColorBufferPtr colorBuffer) const;
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, DepthBufferPtr depthBuffer, bool depthDescriptor) const;
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, GpuBufferPtr gpuBuffer) const;
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, TexturePtr texture) const;
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, SamplerPtr sampler) const;
-
-	// Helper to initialize a descriptor set with a list of resource descriptor sources
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, std::initializer_list<DescriptorProvider> descriptorProviders) const;
-
-	// Helper to initialize a descriptor set with a list of textures
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, std::span<TexturePtr> texture) const;
-
-	// Helper to initialize a descriptor set with a list of GPU buffers
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, std::span<GpuBufferPtr> gpuBuffers) const;
-
-	// Helper to initialize a descriptor set with a list of samplers
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, std::initializer_list<SamplerPtr> samplers) const;
-
-	// Helper to initialize a descriptor set with a list of samplers
-	DescriptorSetPtr CreateDescriptorSet(uint32_t rootParamIndex, std::span<SamplerPtr> sampler) const;
-
-	// Descriptor heap
-	void SetDescriptorHeap(DescriptorHeapPtr descriptorHeap) { m_descriptorHeap = descriptorHeap; }
-	const DescriptorHeapPtr& GetDescriptorHeap() const noexcept { return m_descriptorHeap; }
-
 	const RootSignatureDesc& GetDesc() const noexcept { return m_desc; }
-	uint32_t GetNumRootParameters() const noexcept;
-	const RootParameter& GetRootParameter(uint32_t index) const noexcept;
+
+	uint32_t GetNumRootParameters() const noexcept
+	{
+		return (uint32_t)m_desc.rootParameters.size();
+	}
+
+	const RootParameter& GetRootParameter(uint32_t index) const noexcept
+	{
+		assert(index < (uint32_t)m_desc.rootParameters.size());
+		return m_desc.rootParameters[index];
+	}
 
 	const RootParameter& operator[](uint32_t index) const noexcept { return GetRootParameter(index); }
 
 protected:
 	RootSignatureDesc m_desc{};
-	DescriptorHeapPtr m_descriptorHeap;
 };
 
 using RootSignaturePtr = std::shared_ptr<IRootSignature>;

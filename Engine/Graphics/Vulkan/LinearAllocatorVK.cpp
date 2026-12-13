@@ -40,10 +40,13 @@ void LinearAllocationPage::Unmap()
 }
 
 
-LinearAllocatorPageManager::LinearAllocatorPageManager() = default;
+LinearAllocatorPageManager::LinearAllocatorPageManager(LinearAllocatorType type)
+	: m_type{ type }
+{}
 
 
-LinearAllocatorPageManager LinearAllocator::sm_pageManager;
+LinearAllocatorPageManager LinearAllocator::sm_pageManager{ LinearAllocatorType::Default };
+LinearAllocatorPageManager LinearAllocator::sm_descriptorPageManager{ LinearAllocatorType::ResourceDescriptors };
 
 
 LinearAllocationPage* LinearAllocatorPageManager::RequestPage()
@@ -117,6 +120,11 @@ LinearAllocationPage* LinearAllocatorPageManager::CreateNewPage(size_t pageSize)
 		.usage	= GetBufferUsageFlags(type) | transferFlags
 	};
 
+	if (m_type == LinearAllocatorType::ResourceDescriptors)
+	{
+		bufferCreateInfo.usage = VK_BUFFER_USAGE_RESOURCE_DESCRIPTOR_BUFFER_BIT_EXT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+	}
+
 	// Async compute contexts allocate from these pages too
 	Luna::VK::GetVulkanDevice()->SetConcurrentSharingMode(bufferCreateInfo);
 
@@ -133,7 +141,7 @@ LinearAllocationPage* LinearAllocatorPageManager::CreateNewPage(size_t pageSize)
 	auto res = vmaCreateBuffer(deviceManager->GetAllocator()->Get(), &bufferCreateInfo, &allocCreateInfo, &vkBuffer, &vmaBufferAllocation, nullptr);
 	assert(res == VK_SUCCESS);
 
-	SetDebugName(device->Get(), vkBuffer, "Linear Allocator Page");
+	SetDebugName(device->Get(), vkBuffer, (m_type == LinearAllocatorType::ResourceDescriptors) ? "Linear Allocator Descriptor Page" : "Linear Allocator Page");
 
 	auto buffer = Create<CVkBuffer>(device, deviceManager->GetAllocator(), vkBuffer, vmaBufferAllocation, bufferCreateInfo.size);
 
@@ -144,7 +152,7 @@ LinearAllocationPage* LinearAllocatorPageManager::CreateNewPage(size_t pageSize)
 
 void LinearAllocator::CleanupUsedPages(uint64_t fenceID)
 {
-	sm_pageManager.FreeLargePages(fenceID, m_largePageList);
+	m_pageManager->FreeLargePages(fenceID, m_largePageList);
 
 	m_largePageList.clear();
 
@@ -157,14 +165,14 @@ void LinearAllocator::CleanupUsedPages(uint64_t fenceID)
 	m_curPage = nullptr;
 	m_curOffset = 0;
 
-	sm_pageManager.DiscardPages(fenceID, m_retiredPages);
+	m_pageManager->DiscardPages(fenceID, m_retiredPages);
 	m_retiredPages.clear();
 }
 
 
 DynAlloc LinearAllocator::AllocateLargePage(size_t sizeInBytes)
 {
-	LinearAllocationPage* oneOff = sm_pageManager.CreateNewPage(sizeInBytes);
+	LinearAllocationPage* oneOff = m_pageManager->CreateNewPage(sizeInBytes);
 	m_largePageList.push_back(oneOff);
 
 	DynAlloc ret{
@@ -204,7 +212,7 @@ DynAlloc LinearAllocator::Allocate(size_t sizeInBytes, size_t alignment)
 
 	if (m_curPage == nullptr)
 	{
-		m_curPage = sm_pageManager.RequestPage();
+		m_curPage = m_pageManager->RequestPage();
 		m_curOffset = 0;
 	}
 

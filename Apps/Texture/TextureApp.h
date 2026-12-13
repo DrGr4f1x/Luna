@@ -36,7 +36,7 @@ protected:
 
 	void InitRootSignature();
 	void InitPipelineState();
-	void InitDescriptorSet();
+	void InitDescriptors();
 	void LoadAssets();
 
 	void UpdateConstantBuffer();
@@ -65,7 +65,8 @@ protected:
 	Constants m_constants{};
 	Luna::GpuBufferPtr m_constantBuffer;
 
-	Luna::DescriptorSetPtr m_srvDescriptorSet;
+	// Descriptor index
+	uint32_t m_srvIndex{ Luna::IDescriptorPile::InvalidIndex };
 
 	Luna::RootSignaturePtr m_rootSignature;
 	Luna::GraphicsPipelinePtr m_graphicsPipeline;

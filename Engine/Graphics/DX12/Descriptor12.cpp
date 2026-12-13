@@ -202,6 +202,16 @@ void Descriptor::CreateAccelerationStructureView(ID3D12Resource* resource)
 	m_gpuAddress = resource->GetGPUVirtualAddress();
 
 	m_type = DescriptorType::RayTracingAccelStruct;
+
+	// Write a real SRV so the acceleration structure can also be copied into a descriptor table.
+	// Acceleration structure SRVs take a null resource and the buffer's GPU address.
+	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{
+		.Format						= DXGI_FORMAT_UNKNOWN,
+		.ViewDimension				= D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE,
+		.Shader4ComponentMapping	= D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+		.RaytracingAccelerationStructure = { .Location = m_gpuAddress }
+	};
+	m_device->GetD3D12Device()->CreateShaderResourceView(nullptr, &srvDesc, m_cpuHandle);
 }
 
 

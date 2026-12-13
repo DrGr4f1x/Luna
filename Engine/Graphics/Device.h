@@ -15,7 +15,6 @@
 #include "Graphics\ColorBuffer.h"
 #include "Graphics\DepthBuffer.h"
 #include "Graphics\DescriptorHeap.h"
-#include "Graphics\DescriptorSet.h"
 #include "Graphics\GpuBuffer.h"
 #include "Graphics\PipelineState.h"
 #include "Graphics\QueryHeap.h"
@@ -43,13 +42,14 @@ public:
 
 	virtual const DeviceCaps& GetDeviceCaps() const = 0;
 
-	virtual DescriptorHeapPtr CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers) = 0;
+	virtual DescriptorHeapPtr CreateDescriptorHeap(const DescriptorHeapDesc& descriptorHeapDesc) = 0;
+	virtual DescriptorPilePtr CreateDescriptorPile(const DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve = 0) = 0;
 
 	virtual ColorBufferPtr CreateColorBuffer(const ColorBufferDesc& colorBufferDesc) = 0;
 	virtual DepthBufferPtr CreateDepthBuffer(const DepthBufferDesc& depthBufferDesc) = 0;
 	virtual GpuBufferPtr CreateGpuBuffer(const GpuBufferDesc& gpuBufferDesc) = 0;
 
-	virtual RootSignaturePtr CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc) = 0;
+	virtual RootSignaturePtr CreateRootSignature(const RootSignatureDesc& rootSignatureDesc) = 0;
 
 	virtual GraphicsPipelinePtr CreateGraphicsPipeline(const GraphicsPipelineDesc& pipelineDesc) = 0;
 	virtual ComputePipelinePtr CreateComputePipeline(const ComputePipelineDesc& pipelineDesc) = 0;

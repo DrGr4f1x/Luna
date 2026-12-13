@@ -12,47 +12,52 @@
 
 #include "Graphics\DescriptorHeap.h"
 
-#include "Graphics\DX12\DescriptorHandle12.h"
 #include "Graphics\DX12\DirectXCommon.h"
+
 
 namespace Luna::DX12
 {
 
-class DescriptorHeap : public IDescriptorHeap
+class Device;
+
+
+// A shader-visible CBV_SRV_UAV or SAMPLER heap.  Implements both IDescriptorHeap and IDescriptorPile;
+// Device::CreateDescriptorHeap hands it out as the former.
+class DescriptorHeap : public IDescriptorPile
 {
-public:
 	friend class Device;
 
-	bool HasAvailableSpace(DescriptorHeapType type, uint32_t count) const;
-	uint32_t GetNumFreeDescriptors(DescriptorHeapType type) const;
+public:
+	DescriptorHeapType GetType() const noexcept override { return m_type; }
+	uint32_t Count() const noexcept override { return m_numDescriptors; }
 
-	ID3D12DescriptorHeap* GetHeap(DescriptorHeapType type) const;
+	ID3D12DescriptorHeap* GetHeap() const noexcept { return m_heap.get(); }
+	uint32_t GetIncrement() const noexcept { return m_increment; }
 
-	DescriptorHandle AllocateDescriptors(DescriptorHeapType type, uint32_t numDescriptors);
-
-protected:
-	void Initialize();
-
-protected:
-
-	struct HeapState
+	D3D12_CPU_DESCRIPTOR_HANDLE GetCpuHandle(uint32_t index) const noexcept
 	{
-		wil::com_ptr<ID3D12DescriptorHeap> heap;
+		assert(index < m_numDescriptors);
+		return D3D12_CPU_DESCRIPTOR_HANDLE{ .ptr = m_firstCpuHandle.ptr + (SIZE_T)index * m_increment };
+	}
 
-		D3D12_CPU_DESCRIPTOR_HANDLE currentHandle{ D3D12_GPU_VIRTUAL_ADDRESS_UNKNOWN };
-		uint32_t numDescriptors{ 0 };
-		uint32_t descriptorSize{ 0 };
-		uint32_t numFreeDescriptors{ 0 };
-		DescriptorHandle firstHandle{};
-		DescriptorHandle nextFreeHandle{};
-	};
-
-	HeapState m_resourceHeap;
-	HeapState m_samplerHeap;
+	D3D12_GPU_DESCRIPTOR_HANDLE GetGpuHandle(uint32_t index) const noexcept
+	{
+		assert(index < m_numDescriptors);
+		return D3D12_GPU_DESCRIPTOR_HANDLE{ .ptr = m_firstGpuHandle.ptr + (UINT64)index * m_increment };
+	}
 
 protected:
-	HeapState& GetHeapState(DescriptorHeapType type) { return (type == DescriptorHeapType::Resource) ? m_resourceHeap : m_samplerHeap; }
-	const HeapState& GetHeapState(DescriptorHeapType type) const { return (type == DescriptorHeapType::Resource) ? m_resourceHeap : m_samplerHeap; }
+	void WriteDescriptor(uint32_t index, const IDescriptor* descriptor) override;
+
+private:
+	ID3D12Device* m_d3d12Device{ nullptr };
+	wil::com_ptr<ID3D12DescriptorHeap> m_heap;
+	DescriptorHeapType m_type{ DescriptorHeapType::Resource };
+	D3D12_DESCRIPTOR_HEAP_TYPE m_d3d12Type{ D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV };
+	uint32_t m_numDescriptors{ 0 };
+	uint32_t m_increment{ 0 };
+	D3D12_CPU_DESCRIPTOR_HANDLE m_firstCpuHandle{};
+	D3D12_GPU_DESCRIPTOR_HANDLE m_firstGpuHandle{};
 };
 
 } // namespace Luna::DX12

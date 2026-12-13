@@ -12,58 +12,21 @@
 
 #include "DescriptorHeap12.h"
 
+#include "Descriptor12.h"
+
+
 namespace Luna::DX12
 {
 
-bool DescriptorHeap::HasAvailableSpace(DescriptorHeapType type, uint32_t count) const
+void DescriptorHeap::WriteDescriptor(uint32_t index, const IDescriptor* descriptor)
 {
-	const HeapState& heapState = GetHeapState(type);
-	return count <= heapState.numFreeDescriptors;
-}
+	assert(descriptor != nullptr);
 
+	const Descriptor* descriptor12 = (const Descriptor*)descriptor;
+	const D3D12_CPU_DESCRIPTOR_HANDLE srcHandle = descriptor12->GetHandleCPU();
+	assert(srcHandle.ptr != D3D12_GPU_VIRTUAL_ADDRESS_UNKNOWN);
 
-uint32_t DescriptorHeap::GetNumFreeDescriptors(DescriptorHeapType type) const
-{
-	return GetHeapState(type).numFreeDescriptors;
-}
-
-
-ID3D12DescriptorHeap* DescriptorHeap::GetHeap(DescriptorHeapType type) const
-{
-	return GetHeapState(type).heap.get();
-}
-
-
-DescriptorHandle DescriptorHeap::AllocateDescriptors(DescriptorHeapType type, uint32_t numDescriptors)
-{
-	assert_msg(HasAvailableSpace(type, numDescriptors), "Descriptor Heap out of space.  Increase heap size.");
-
-	HeapState& heapState = GetHeapState(type);
-
-	DescriptorHandle ret = heapState.nextFreeHandle;
-	heapState.nextFreeHandle += numDescriptors * heapState.descriptorSize;
-	heapState.numFreeDescriptors -= numDescriptors;
-	return ret;
-}
-
-
-void DescriptorHeap::Initialize()
-{
-	// Resource heap
-	{
-		m_resourceHeap.descriptorSize = GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-		m_resourceHeap.numFreeDescriptors = m_resourceHeap.numDescriptors;
-		m_resourceHeap.firstHandle = DescriptorHandle(m_resourceHeap.heap->GetCPUDescriptorHandleForHeapStart(), m_resourceHeap.heap->GetGPUDescriptorHandleForHeapStart());
-		m_resourceHeap.nextFreeHandle = m_resourceHeap.firstHandle;
-	}
-
-	// Sampler heap
-	{
-		m_samplerHeap.descriptorSize = GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
-		m_samplerHeap.numFreeDescriptors = m_samplerHeap.numDescriptors;
-		m_samplerHeap.firstHandle = DescriptorHandle(m_samplerHeap.heap->GetCPUDescriptorHandleForHeapStart(), m_samplerHeap.heap->GetGPUDescriptorHandleForHeapStart());
-		m_samplerHeap.nextFreeHandle = m_samplerHeap.firstHandle;
-	}
+	m_d3d12Device->CopyDescriptorsSimple(1, GetCpuHandle(index), srcHandle, m_d3d12Type);
 }
 
 } // namespace Luna::DX12

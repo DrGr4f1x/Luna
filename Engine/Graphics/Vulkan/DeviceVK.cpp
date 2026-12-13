@@ -19,9 +19,7 @@
 
 #include "ColorBufferVK.h"
 #include "DepthBufferVK.h"
-#include "DescriptorAllocationVK.h"
 #include "DescriptorHeapVK.h"
-#include "DescriptorSetVK.h"
 #include "DeviceManagerVK.h"
 #include "GpuBufferVK.h"
 #include "PipelineStateVK.h"
@@ -153,129 +151,17 @@ void Device::SetConcurrentSharingMode(VkImageCreateInfo& createInfo) const noexc
 }
 
 
-DescriptorHeapPtr Device::CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers)
+DescriptorHeapPtr Device::CreateDescriptorHeap(const DescriptorHeapDesc& descriptorHeapDesc)
 {
-	// Descriptor heap
-	if (UseDescriptorHeap())
-	{
-		auto descriptorHeap = make_shared<DescriptorHeap>();
+	return CreateDescriptorHeapInternal(descriptorHeapDesc);
+}
 
-		descriptorHeap->m_device = this;
 
-		const size_t imageDescriptorSize = m_caps.descriptorHeap.imageDescriptorSize;
-		const size_t bufferDescriptorSize = m_caps.descriptorHeap.bufferDescriptorSize;
-		const size_t samplerDescriptorSize = m_caps.descriptorHeap.samplerDescriptorSize;
-
-		// Each class of descriptors is followed by a dynamic region used by DynamicDescriptorHeap:
-		//   Resource heap: [images][dynamic images][buffers][dynamic buffers][reserved]
-		//   Sampler heap:  [samplers][dynamic samplers][reserved]
-		const uint32_t numDynamicImages = DescriptorHeap::NumDynamicImagePages * DescriptorHeap::DynamicImagePageSize;
-		const uint32_t numDynamicBuffers = DescriptorHeap::NumDynamicBufferPages * DescriptorHeap::DynamicBufferPageSize;
-		const uint32_t numDynamicSamplers = DescriptorHeap::NumDynamicSamplerPages * DescriptorHeap::DynamicSamplerPageSize;
-
-		// Buffer descriptors follow the image descriptors.  Shaders address them with heapOffset (this offset)
-		// plus index * bufferDescriptorSize, so the offset must be a multiple of the buffer descriptor size.
-		const size_t imageRegionSize = (numImages + numDynamicImages) * imageDescriptorSize;
-		const size_t bufferDescriptorOffset = Math::DivideByMultiple(imageRegionSize, bufferDescriptorSize) * bufferDescriptorSize;
-		const size_t bufferRegionSize = (numBuffers + numDynamicBuffers) * bufferDescriptorSize;
-
-		// Resource heap
-		const size_t resourceHeapSize = Math::AlignUp(
-			bufferDescriptorOffset + bufferRegionSize + m_caps.descriptorHeap.minResourceHeapReservedRange,
-			m_caps.descriptorHeap.resourceHeapAlignment);
-		auto resourceHeap = CreateDescriptorHeapBuffer(DescriptorHeapType::Resource, resourceHeapSize);
-		ThrowIfFailed(vmaMapMemory(resourceHeap->GetAllocator(), resourceHeap->GetAllocation(), (void**)&descriptorHeap->m_resourceState.bufferHead));
-
-		ZeroMemory(descriptorHeap->m_resourceState.bufferHead, resourceHeap->GetSize());
-
-		descriptorHeap->m_resourceState.descriptorHeap = resourceHeap;
-
-		descriptorHeap->m_resourceState.bindInfo.sType = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT;
-		descriptorHeap->m_resourceState.bindInfo.heapRange.address = descriptorHeap->m_resourceState.descriptorHeap->GetBufferDeviceAddress();
-		descriptorHeap->m_resourceState.bindInfo.heapRange.size = descriptorHeap->m_resourceState.descriptorHeap->GetSize();
-		descriptorHeap->m_resourceState.bindInfo.reservedRangeOffset = descriptorHeap->m_resourceState.bindInfo.heapRange.size - m_caps.descriptorHeap.minResourceHeapReservedRange;
-		descriptorHeap->m_resourceState.bindInfo.reservedRangeSize = m_caps.descriptorHeap.minResourceHeapReservedRange;
-		descriptorHeap->m_numImageDescriptors = numImages;
-		descriptorHeap->m_numBufferDescriptors = numBuffers;
-		descriptorHeap->m_bufferDescriptorOffset = (uint32_t)bufferDescriptorOffset;
-
-		std::byte* resourceHead = descriptorHeap->m_resourceState.bufferHead;
-		descriptorHeap->InitDynamicPagePool(
-			DescriptorClass::Image,
-			numImages,
-			DescriptorHeap::DynamicImagePageSize,
-			DescriptorHeap::NumDynamicImagePages,
-			imageDescriptorSize,
-			resourceHead + numImages * imageDescriptorSize);
-		descriptorHeap->InitDynamicPagePool(
-			DescriptorClass::Buffer,
-			numBuffers,
-			DescriptorHeap::DynamicBufferPageSize,
-			DescriptorHeap::NumDynamicBufferPages,
-			bufferDescriptorSize,
-			resourceHead + bufferDescriptorOffset + numBuffers * bufferDescriptorSize);
-
-		// Sampler heap
-		const size_t samplerHeapSize = Math::AlignUp(
-			(numSamplers + numDynamicSamplers) * samplerDescriptorSize + m_caps.descriptorHeap.minSamplerHeapReservedRangeWithEmbedded,
-			m_caps.descriptorHeap.samplerHeapAlignment);
-		auto samplerHeap = CreateDescriptorHeapBuffer(DescriptorHeapType::Sampler, samplerHeapSize);
-		ThrowIfFailed(vmaMapMemory(samplerHeap->GetAllocator(), samplerHeap->GetAllocation(), (void**)&descriptorHeap->m_samplerState.bufferHead));
-
-		ZeroMemory(descriptorHeap->m_samplerState.bufferHead, samplerHeap->GetSize());
-
-		descriptorHeap->m_samplerState.descriptorHeap = samplerHeap;
-
-		descriptorHeap->m_samplerState.bindInfo.sType = VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT;
-		descriptorHeap->m_samplerState.bindInfo.heapRange.address = descriptorHeap->m_samplerState.descriptorHeap->GetBufferDeviceAddress();
-		descriptorHeap->m_samplerState.bindInfo.heapRange.size = descriptorHeap->m_samplerState.descriptorHeap->GetSize();
-		descriptorHeap->m_samplerState.bindInfo.reservedRangeOffset = descriptorHeap->m_samplerState.bindInfo.heapRange.size - m_caps.descriptorHeap.minSamplerHeapReservedRangeWithEmbedded;
-		descriptorHeap->m_samplerState.bindInfo.reservedRangeSize = m_caps.descriptorHeap.minSamplerHeapReservedRangeWithEmbedded;
-		descriptorHeap->m_numSamplerDescriptors = numSamplers;
-
-		descriptorHeap->InitDynamicPagePool(
-			DescriptorClass::Sampler,
-			numSamplers,
-			DescriptorHeap::DynamicSamplerPageSize,
-			DescriptorHeap::NumDynamicSamplerPages,
-			samplerDescriptorSize,
-			descriptorHeap->m_samplerState.bufferHead + numSamplers * samplerDescriptorSize);
-
-		return descriptorHeap;
-	}
-	// Descriptor buffer (fallback)
-	else
-	{
-		auto descriptorBuffer = make_shared<DescriptorBuffer>();
-
-		descriptorBuffer->m_device = this;
-
-		// Resource buffer
-		descriptorBuffer->m_resourceBuffer.alignment = m_caps.descriptorBuffer.descriptorBufferOffsetAlignment;
-		descriptorBuffer->m_resourceBuffer.bufferSize = m_caps.descriptorBuffer.descriptorSize.largest * (numImages + numBuffers);
-
-		auto resourceBuffer = CreateDescriptorBuffer(DescriptorHeapType::Resource, descriptorBuffer->m_resourceBuffer.bufferSize);
-		ThrowIfFailed(vmaMapMemory(resourceBuffer->GetAllocator(), resourceBuffer->GetAllocation(), (void**)&descriptorBuffer->m_resourceBuffer.bufferHead));
-
-		descriptorBuffer->m_resourceBuffer.descriptorBuffer = resourceBuffer;
-		descriptorBuffer->m_resourceBuffer.initialHead = descriptorBuffer->m_resourceBuffer.bufferHead;
-		descriptorBuffer->m_resourceBuffer.freeSpace = descriptorBuffer->m_resourceBuffer.bufferSize;
-		descriptorBuffer->m_numResourceDescriptors = numImages + numBuffers;
-
-		// Sampler buffer
-		descriptorBuffer->m_samplerBuffer.alignment = m_caps.descriptorBuffer.descriptorBufferOffsetAlignment;
-		descriptorBuffer->m_samplerBuffer.bufferSize = m_caps.descriptorBuffer.descriptorSize.sampler * numSamplers;
-
-		auto samplerBuffer = CreateDescriptorBuffer(DescriptorHeapType::Sampler, descriptorBuffer->m_samplerBuffer.bufferSize);
-		ThrowIfFailed(vmaMapMemory(samplerBuffer->GetAllocator(), samplerBuffer->GetAllocation(), (void**)&descriptorBuffer->m_samplerBuffer.bufferHead));
-
-		descriptorBuffer->m_samplerBuffer.descriptorBuffer = samplerBuffer;
-		descriptorBuffer->m_samplerBuffer.initialHead = descriptorBuffer->m_samplerBuffer.bufferHead;
-		descriptorBuffer->m_samplerBuffer.freeSpace = descriptorBuffer->m_samplerBuffer.bufferSize;
-		descriptorBuffer->m_numSamplerDescriptors = numSamplers;
-
-		return descriptorBuffer;
-	}
+DescriptorPilePtr Device::CreateDescriptorPile(const DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve)
+{
+	auto descriptorPile = CreateDescriptorHeapInternal(descriptorHeapDesc);
+	descriptorPile->SetReserve(reserve);
+	return descriptorPile;
 }
 
 
@@ -542,7 +428,7 @@ GpuBufferPtr Device::CreateGpuBuffer(const GpuBufferDesc& gpuBufferDescIn)
 }
 
 
-RootSignaturePtr Device::CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc)
+RootSignaturePtr Device::CreateRootSignature(const RootSignatureDesc& rootSignatureDesc)
 {
 	// Validate RootSignatureDesc
 	if (!rootSignatureDesc.Validate())
@@ -551,19 +437,9 @@ RootSignaturePtr Device::CreateRootSignature(DescriptorHeapPtr descriptorHeap, c
 		return nullptr;
 	}
 
-	if (UseDescriptorHeap())
-	{
-		IDescriptorHeapVK* descriptorHeapVk = (IDescriptorHeapVK*)descriptorHeap.get();
-		auto rootSignature = CreateRootSignatureForDescriptorHeap(descriptorHeapVk, rootSignatureDesc);
-		rootSignature->SetDescriptorHeap(descriptorHeap);
-		return rootSignature;
-	}
-	else
-	{
-		auto rootSignature = CreateRootSignatureForDescriptorBuffer(rootSignatureDesc);
-		rootSignature->SetDescriptorHeap(descriptorHeap);
-		return rootSignature;
-	}
+	return UseDescriptorHeap()
+		? CreateRootSignatureForDescriptorHeap(rootSignatureDesc)
+		: CreateRootSignatureForDescriptorBuffer(rootSignatureDesc);
 }
 
 
@@ -1013,57 +889,6 @@ QueryHeapPtr Device::CreateQueryHeap(const QueryHeapDesc& queryHeapDesc)
 	queryHeap->m_device = this;
 	queryHeap->m_pool = queryPool;
 	return queryHeap;
-}
-
-
-DescriptorSetPtr Device::CreateDescriptorSet(IDescriptorHeapVK* descriptorHeap, const DescriptorSetDesc& descriptorSetDesc)
-{
-	std::lock_guard guard(m_descriptorSetMutex);
-
-	VkDescriptorSetLayout vkDescriptorSetLayout = descriptorSetDesc.descriptorSetLayout->GetDescriptorSetLayout()->Get();
-	assert(vkDescriptorSetLayout != VK_NULL_HANDLE);
-
-	// TODO: Handle sampler descriptor sets
-	const bool isSamplerSet = descriptorSetDesc.rootParameter.IsSamplerTable();
-	const DescriptorHeapType heapType = isSamplerSet ? DescriptorHeapType::Sampler : DescriptorHeapType::Resource;
-	DescriptorAllocation allocation = descriptorHeap->AllocateDescriptorMemory(heapType, vkDescriptorSetLayout);
-
-	auto descriptorSet = std::make_shared<BufferDescriptorSet>(this, descriptorSetDesc.rootParameter);
-	descriptorSet->m_allocation = allocation;
-	descriptorSet->m_layout = descriptorSetDesc.descriptorSetLayout;
-
-	return descriptorSet;
-}
-
-
-DescriptorSetPtr Device::CreateDescriptorSet(
-	IDescriptorHeapVK* descriptorHeap, 
-	const std::vector<PushDataEntry>& pushDataEntries, 
-	HeapDescriptorBindingMapPtr registerOffsetMap, 
-	const RootParameter& rootParameter)
-{
-	std::lock_guard guard(m_descriptorSetMutex);
-
-	auto descriptorSet = std::make_shared<HeapDescriptorSet>(this, rootParameter);
-
-	const bool isSamplerTable = rootParameter.IsSamplerTable();
-	uint32_t rangeIndex = 0;
-	for (const auto& range : rootParameter.table)
-	{
-		const auto descriptorClass = GetDescriptorClass(range.descriptorType);
-
-		DescriptorAllocation allocation = descriptorHeap->AllocateDescriptors(descriptorClass, range.numDescriptors);
-
-		PushData pushData{ .offset = pushDataEntries[rangeIndex].offset, .value = (uint32_t)allocation.offsetInItems };
-		descriptorSet->m_pushData.push_back(pushData);
-
-		descriptorSet->m_rangeAllocations.push_back(allocation);
-		descriptorSet->m_registerOffsetMap = registerOffsetMap;
-
-		++rangeIndex;
-	}
-
-	return descriptorSet;
 }
 
 
@@ -2158,6 +1983,110 @@ VkBuffer Device::GetPlaceholderDescriptorBuffer(DescriptorHeapType type)
 }
 
 
+const DescriptorHeap* Device::GetDefaultSamplerHeap()
+{
+	assert(UseDescriptorHeap());
+
+	lock_guard lock(m_defaultSamplerHeapMutex);
+
+	if (!m_defaultSamplerHeap)
+	{
+		DescriptorHeapDesc desc{
+			.name = "Default Sampler Heap",
+			.type = DescriptorHeapType::Sampler,
+			.numDescriptors = 1
+		};
+		m_defaultSamplerHeap = CreateDescriptorHeapInternal(desc);
+	}
+
+	return (const DescriptorHeap*)m_defaultSamplerHeap.get();
+}
+
+
+size_t Device::GetDescriptorStride(DescriptorHeapType type) const
+{
+	if (UseDescriptorHeap())
+	{
+		const auto& caps = m_caps.descriptorHeap;
+
+		if (type == DescriptorHeapType::Sampler)
+		{
+			return Math::AlignUp(caps.samplerDescriptorSize, caps.samplerDescriptorAlignment);
+		}
+
+		// Images and buffers share one index space, so they share one stride
+		const size_t size = std::max(caps.imageDescriptorSize, caps.bufferDescriptorSize);
+		const size_t alignment = std::max(caps.imageDescriptorAlignment, caps.bufferDescriptorAlignment);
+		return Math::AlignUp(size, alignment);
+	}
+	else
+	{
+		// Every heap index must be a legal descriptor buffer binding offset, so a single-descriptor table can
+		// be bound at any index
+		const auto& caps = m_caps.descriptorBuffer;
+		const size_t size = (type == DescriptorHeapType::Sampler) ? caps.descriptorSize.sampler : caps.descriptorSize.largest;
+		return Math::AlignUp(size, caps.descriptorBufferOffsetAlignment);
+	}
+}
+
+
+shared_ptr<DescriptorHeapBase> Device::CreateDescriptorHeapInternal(const DescriptorHeapDesc& descriptorHeapDesc)
+{
+	assert(descriptorHeapDesc.numDescriptors > 0);
+
+	const DescriptorHeapType type = descriptorHeapDesc.type;
+	const size_t stride = GetDescriptorStride(type);
+	const size_t usableSize = stride * descriptorHeapDesc.numDescriptors;
+
+	shared_ptr<DescriptorHeapBase> descriptorHeapBase;
+
+	if (UseDescriptorHeap())
+	{
+		// The heap ends with the range reserved for the implementation (and embedded samplers)
+		const auto& caps = m_caps.descriptorHeap;
+		const bool isSampler = type == DescriptorHeapType::Sampler;
+		const size_t reservedSize = isSampler ? caps.minSamplerHeapReservedRangeWithEmbedded : caps.minResourceHeapReservedRange;
+		const size_t alignment = isSampler ? caps.samplerHeapAlignment : caps.resourceHeapAlignment;
+		const size_t reservedOffset = Math::AlignUp(usableSize, alignment);
+		const size_t heapSize = Math::AlignUp(reservedOffset + reservedSize, alignment);
+
+		auto descriptorHeap = make_shared<DescriptorHeap>();
+		descriptorHeap->m_buffer = CreateDescriptorHeapBuffer(type, heapSize);
+
+		descriptorHeap->m_bindInfo.heapRange.address = descriptorHeap->m_buffer->GetBufferDeviceAddress();
+		descriptorHeap->m_bindInfo.heapRange.size = heapSize;
+		descriptorHeap->m_bindInfo.reservedRangeOffset = reservedOffset;
+		descriptorHeap->m_bindInfo.reservedRangeSize = reservedSize;
+
+		descriptorHeapBase = descriptorHeap;
+	}
+	else
+	{
+		auto descriptorBuffer = make_shared<DescriptorBuffer>();
+		descriptorBuffer->m_buffer = CreateDescriptorBuffer(type, usableSize);
+
+		descriptorHeapBase = descriptorBuffer;
+	}
+
+	descriptorHeapBase->m_device = this;
+	descriptorHeapBase->m_type = type;
+	descriptorHeapBase->m_numDescriptors = descriptorHeapDesc.numDescriptors;
+	descriptorHeapBase->m_stride = stride;
+	descriptorHeapBase->m_sizeInBytes = usableSize;
+
+	auto buffer = descriptorHeapBase->m_buffer;
+	ThrowIfFailed(vmaMapMemory(buffer->GetAllocator(), buffer->GetAllocation(), (void**)&descriptorHeapBase->m_mappedMemory));
+	ZeroMemory(descriptorHeapBase->m_mappedMemory, buffer->GetSize());
+
+	if (!descriptorHeapDesc.name.empty())
+	{
+		SetDebugName(*m_device, buffer->Get(), descriptorHeapDesc.name);
+	}
+
+	return descriptorHeapBase;
+}
+
+
 bool Device::UseDescriptorHeap() const
 {
 #if ALLOW_DESCRIPTOR_HEAP
@@ -2570,10 +2499,9 @@ RootSignaturePtr Device::CreateRootSignatureForDescriptorBuffer(const RootSignat
 	vkDescriptorSetLayouts.resize(rootSignatureDesc.rootParameters.size());
 	descriptorSetLayouts.resize(rootSignatureDesc.rootParameters.size());
 
-	// Push descriptors
-	uint32_t pushDescriptorSetIndex = (uint32_t)-1;
-	vector<pair<uint32_t, RootParameter>> pushDescriptorRootParameters;
-	unordered_map<uint32_t, uint32_t> pushDescriptorBindingMap;
+	// Root descriptors
+	vector<VkDeviceSize> rootDescriptorSetSizes(rootSignatureDesc.rootParameters.size(), 0);
+	vector<VkDeviceSize> rootDescriptorOffsets(rootSignatureDesc.rootParameters.size(), 0);
 
 	size_t hashCode = Utility::g_hashStart;
 	size_t resourceDescriptorSetLayoutSize = 0;
@@ -2603,21 +2531,46 @@ RootSignaturePtr Device::CreateRootSignatureForDescriptorBuffer(const RootSignat
 			vkDescriptorSetLayouts[rootParamIndex] = emptySetLayout->GetDescriptorSetLayout()->Get();
 			descriptorSetLayouts[rootParamIndex] = emptySetLayout;
 		}
-		// Push descriptors
+		// Root descriptors.  Each one is a descriptor set (at its root index, which is the set the shaders
+		// use) with a single descriptor.  The command context writes the descriptor to transient descriptor
+		// buffer memory when the root argument is set.  (Push descriptors can't be used here, because
+		// Vulkan allows only one push descriptor set per pipeline layout.)
 		else if (IsRootDescriptorType(rootParameter.parameterType))
 		{
-			if (pushDescriptorSetIndex == (uint32_t)-1)
-			{
-				pushDescriptorSetIndex = rootParamIndex;
-			}
+			const VkDescriptorType descriptorType = rootParameter.isAccelerationStructure ?
+				VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR :
+				RootParameterTypeToVulkanDescriptorType(rootParameter.parameterType);
 
-			pushDescriptorRootParameters.push_back(make_pair(rootParamIndex, rootParameter));
+			VkDescriptorSetLayoutBinding vkBinding{
+				.binding = GetRegisterShift(rootParameter.parameterType) + rootParameter.startRegister,
+				.descriptorType = descriptorType,
+				.descriptorCount = 1,
+				.stageFlags = shaderStageFlags,
+				.pImmutableSamplers = nullptr
+			};
 
-			pushDescriptorBindingMap[rootParamIndex] = rootParameter.startRegister;
+			hashCode = Utility::HashState(&vkBinding, 1, hashCode);
 
-			auto emptySetLayout = GetOrCreatePlaceholderDescriptorSetLayout();
-			vkDescriptorSetLayouts[rootParamIndex] = emptySetLayout->GetDescriptorSetLayout()->Get();
-			descriptorSetLayouts[rootParamIndex] = emptySetLayout;
+			VkDescriptorSetLayoutCreateInfo createInfo{
+				.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+				.flags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
+				.bindingCount = 1,
+				.pBindings = &vkBinding
+			};
+
+			VkDescriptorSetLayout vkDescriptorSetLayout{ VK_NULL_HANDLE };
+			vkCreateDescriptorSetLayout(*m_device, &createInfo, nullptr, &vkDescriptorSetLayout);
+
+			vkGetDescriptorSetLayoutSizeEXT(*m_device, vkDescriptorSetLayout, &rootDescriptorSetSizes[rootParamIndex]);
+			vkGetDescriptorSetLayoutBindingOffsetEXT(*m_device, vkDescriptorSetLayout, vkBinding.binding, &rootDescriptorOffsets[rootParamIndex]);
+
+			descriptorSetLayout = make_shared<DescriptorSetLayout>();
+			descriptorSetLayout->m_device = this;
+			descriptorSetLayout->m_descriptorSetLayout = Create<CVkDescriptorSetLayout>(m_device.get(), vkDescriptorSetLayout);
+			descriptorSetLayout->m_layoutSize = rootDescriptorSetSizes[rootParamIndex];
+
+			vkDescriptorSetLayouts[rootParamIndex] = vkDescriptorSetLayout;
+			descriptorSetLayouts[rootParamIndex] = descriptorSetLayout;
 		}
 		// Regular descriptor sets
 		else if (rootParameter.parameterType == RootParameterType::Table)
@@ -2710,54 +2663,6 @@ RootSignaturePtr Device::CreateRootSignatureForDescriptorBuffer(const RootSignat
 		descriptorSetLayouts.push_back(descriptorSetLayout);
 	}
 
-	// Setup push descriptor set
-	if (!pushDescriptorRootParameters.empty())
-	{
-		assert(pushDescriptorSetIndex != (uint32_t)-1);
-
-		vector<VkDescriptorSetLayoutBinding> vkLayoutBindings;
-
-		for (const auto& rootParameterPair : pushDescriptorRootParameters)
-		{
-			uint32_t rootIndex = rootParameterPair.first;
-			const auto& rootParameter = rootParameterPair.second;
-
-			const uint32_t regShift = GetRegisterShift(rootParameter.parameterType);
-
-			VkDescriptorType descriptorType = rootParameter.isAccelerationStructure ?
-				VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR :
-				RootParameterTypeToVulkanDescriptorType(rootParameter.parameterType);
-
-			VkDescriptorSetLayoutBinding vkBinding{
-				.binding				= regShift + rootParameter.startRegister,
-				.descriptorType			= descriptorType,
-				.descriptorCount		= 1,
-				.stageFlags				= ShaderStageToVulkan(rootParameter.shaderVisibility),
-				.pImmutableSamplers		= nullptr
-			};
-			vkLayoutBindings.push_back(vkBinding);
-
-			hashCode = Utility::HashState(&vkBinding, 1, hashCode);
-		}
-
-		// Create the descriptor set layout for the push descriptors
-		VkDescriptorSetLayoutCreateInfo createInfo{
-			.sType			= VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-			.flags			= VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT | VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT,
-			.bindingCount	= (uint32_t)vkLayoutBindings.size(),
-			.pBindings		= vkLayoutBindings.data()
-		};
-
-		VkDescriptorSetLayout vkDescriptorSetLayout{ VK_NULL_HANDLE };
-		vkCreateDescriptorSetLayout(*m_device, &createInfo, nullptr, &vkDescriptorSetLayout);
-
-		vkDescriptorSetLayouts[pushDescriptorSetIndex] = vkDescriptorSetLayout;
-
-		auto descriptorSetLayout = make_shared<DescriptorSetLayout>();
-		descriptorSetLayout->m_descriptorSetLayout = Create<CVkDescriptorSetLayout>(m_device.get(), vkDescriptorSetLayout);
-		descriptorSetLayouts[pushDescriptorSetIndex] = descriptorSetLayout;
-	}
-
 	// Finally, create the VkPipelineLayout
 	CVkPipelineLayout** pipelineLayoutRef = nullptr;
 	bool firstCompile = false;
@@ -2816,8 +2721,8 @@ RootSignaturePtr Device::CreateRootSignatureForDescriptorBuffer(const RootSignat
 	rootSignature->m_descriptorSetLayouts = descriptorSetLayouts;
 	rootSignature->m_staticSamplers = samplers;
 	rootSignature->m_staticSamplerDescriptorSetIndex = staticSamplerDescriptorSetIndex;
-	rootSignature->m_pushDescriptorSetIndex = pushDescriptorSetIndex;
-	rootSignature->m_pushDescriptorBindingMap = pushDescriptorBindingMap;
+	rootSignature->m_rootDescriptorSetSizes = rootDescriptorSetSizes;
+	rootSignature->m_rootDescriptorOffsets = rootDescriptorOffsets;
 	rootSignature->m_resourceDescriptorSetLayoutSize = resourceDescriptorSetLayoutSize;
 	rootSignature->m_samplerDescriptorSetLayoutSize = samplerDescriptorSetLayoutSize;
 
@@ -2875,17 +2780,12 @@ static uint32_t ComputePushDataLayout(PushDataLayout& layout, const RootSignatur
 	{
 		if (rootParameter.parameterType == RootParameterType::Table)
 		{
-			vector<PushDataEntry> entries;
-			for (const auto& range : rootParameter.table)
-			{
-				uint16_t size = (uint16_t)sizeof(uint32_t);
-				PushDataEntry entry{ .offset = offset, .size = size };
-				offset += size;
+			// One heap index per table: the index of the table's first descriptor
+			uint16_t size = (uint16_t)sizeof(uint32_t);
+			PushDataEntry entry{ .offset = offset, .size = size };
+			offset += size;
 
-				entries.push_back(entry);
-			}
-
-			layout[i] = entries;
+			layout[i] = { entry };
 		}
 		++i;
 	}
@@ -2940,62 +2840,38 @@ static void ProcessRootBuffers(ShaderSetAndBindingMapping& shaderSetAndBindingMa
 }
 
 
-static void ProcessTable(const DeviceCaps& caps, const IDescriptorHeapVK* descriptorHeap, ShaderSetAndBindingMapping& shaderSetAndBindingMapping, const RootParameter& rootParameter, const uint32_t index, const PushDataLayout& pushDataLayout)
+static void ProcessTable(size_t heapStride, ShaderSetAndBindingMapping& shaderSetAndBindingMapping, const RootParameter& rootParameter, const uint32_t index, const PushDataLayout& pushDataLayout)
 {
-	uint32_t rangeIndex = 0;
-	uint32_t heapIndexStride = 0;
-	uint32_t heapArrayStride = 0;
+	// The table's first heap index is in push data.  Each range starts a fixed number of descriptors
+	// after it, so: offset = (rangeStart * stride) + (pushIndex * stride) + ((binding - firstBinding) + arrayIndex) * stride.
+	// This matches D3D12, where a table is a contiguous run of descriptors in the heap.
+	const uint32_t stride = (uint32_t)heapStride;
+	const uint32_t pushOffset = pushDataLayout[index][0].offset;
 
-	uint32_t imageDescriptorOffset = 0;
-	uint32_t bufferDescriptorOffset = descriptorHeap->GetBufferDescriptorOffset();
-	uint32_t heapOffset{ 0 };
+	uint32_t rangeStart = 0;
 
 	for (const auto& range : rootParameter.table)
 	{
-		const uint32_t binding = range.startRegister + GetRegisterShift(range.descriptorType);
-
-		const VkSpirvResourceTypeFlagsEXT spirvType = GetSpirvResourceType(range.descriptorType);
-
-		// Stride of this descriptor type in the heap
-		if (rootParameter.IsSamplerTable())
-		{
-			heapIndexStride = (uint32_t)caps.descriptorHeap.samplerDescriptorSize;
-			heapArrayStride = (uint32_t)caps.descriptorHeap.samplerDescriptorSize;
-			heapOffset = 0;
-		}
-		else if (IsImageDescriptorType(range.descriptorType))
-		{
-			heapIndexStride = (uint32_t)caps.descriptorHeap.imageDescriptorSize;
-			heapArrayStride = (uint32_t)caps.descriptorHeap.imageDescriptorSize;
-			heapOffset = imageDescriptorOffset;
-		}
-		else
-		{
-			heapIndexStride = (uint32_t)caps.descriptorHeap.bufferDescriptorSize;
-			heapArrayStride = (uint32_t)caps.descriptorHeap.bufferDescriptorSize;
-			heapOffset = bufferDescriptorOffset;
-		}
-
 		VkDescriptorSetAndBindingMappingEXT setAndBindingMapping{ VK_STRUCTURE_TYPE_DESCRIPTOR_SET_AND_BINDING_MAPPING_EXT };
-		setAndBindingMapping.descriptorSet			= index;
-		setAndBindingMapping.firstBinding			= binding;
-		setAndBindingMapping.bindingCount			= range.numDescriptors;
-		setAndBindingMapping.resourceMask			= spirvType;
-		setAndBindingMapping.source					= VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT;
-		setAndBindingMapping.sourceData.pushIndex	= {};
-		setAndBindingMapping.sourceData.pushIndex.heapOffset = heapOffset;
-		setAndBindingMapping.sourceData.pushIndex.pushOffset = pushDataLayout[index][rangeIndex].offset;
-		setAndBindingMapping.sourceData.pushIndex.heapIndexStride = heapIndexStride;
-		setAndBindingMapping.sourceData.pushIndex.heapArrayStride = heapArrayStride;
-		
+		setAndBindingMapping.descriptorSet = index;
+		setAndBindingMapping.firstBinding = range.startRegister + GetRegisterShift(range.descriptorType);
+		setAndBindingMapping.bindingCount = range.numDescriptors;
+		setAndBindingMapping.resourceMask = GetSpirvResourceType(range.descriptorType);
+		setAndBindingMapping.source = VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT;
+		setAndBindingMapping.sourceData.pushIndex = {};
+		setAndBindingMapping.sourceData.pushIndex.heapOffset = rangeStart * stride;
+		setAndBindingMapping.sourceData.pushIndex.pushOffset = pushOffset;
+		setAndBindingMapping.sourceData.pushIndex.heapIndexStride = stride;
+		setAndBindingMapping.sourceData.pushIndex.heapArrayStride = stride;
+
 		shaderSetAndBindingMapping.Add(setAndBindingMapping, rootParameter.shaderVisibility);
 
-		++rangeIndex;
+		rangeStart += range.numDescriptors;
 	}
 }
 
 
-static void ComputeShaderSetAndBindingMappings(const DeviceCaps& caps, const IDescriptorHeapVK* descriptorHeap, ShaderSetAndBindingMapping& shaderSetAndBindingMapping, const PushDataLayout& pushDataLayout, const RootSignatureDesc& rootSignatureDesc)
+static void ComputeShaderSetAndBindingMappings(const Device* device, ShaderSetAndBindingMapping& shaderSetAndBindingMapping, const PushDataLayout& pushDataLayout, const RootSignatureDesc& rootSignatureDesc)
 { 
 	uint32_t index = 0;
 	for (const auto& rootParameter : rootSignatureDesc.rootParameters)
@@ -3012,7 +2888,10 @@ static void ComputeShaderSetAndBindingMappings(const DeviceCaps& caps, const IDe
 			break;
 
 		case RootParameterType::Table:
-			ProcessTable(caps, descriptorHeap, shaderSetAndBindingMapping, rootParameter, index, pushDataLayout);
+			{
+				const DescriptorHeapType heapType = rootParameter.IsSamplerTable() ? DescriptorHeapType::Sampler : DescriptorHeapType::Resource;
+				ProcessTable(device->GetDescriptorStride(heapType), shaderSetAndBindingMapping, rootParameter, index, pushDataLayout);
+			}
 			break;
 		}
 
@@ -3055,7 +2934,7 @@ static void ComputeShaderSetAndBindingMappings(const DeviceCaps& caps, const IDe
 }
 
 
-RootSignaturePtr Device::CreateRootSignatureForDescriptorHeap(const IDescriptorHeapVK* descriptorHeap, const RootSignatureDesc& rootSignatureDesc)
+RootSignaturePtr Device::CreateRootSignatureForDescriptorHeap(const RootSignatureDesc& rootSignatureDesc)
 {
 	auto rootSignature = std::make_shared<HeapRootSignature>();
 
@@ -3068,70 +2947,7 @@ RootSignaturePtr Device::CreateRootSignatureForDescriptorHeap(const IDescriptorH
 	rootSignature->m_pushDataSize = pushDataSize;
 
 	// Compute shader set and binding mappings
-	ComputeShaderSetAndBindingMappings(m_caps, descriptorHeap, rootSignature->m_shaderSetAndBindingMapping, rootSignature->m_pushDataLayout, rootSignatureDesc);
-
-	// Setup register offset maps
-	for (const auto& rootParameter : rootSignatureDesc.rootParameters)
-	{
-		if (rootParameter.parameterType == RootParameterType::Table)
-		{
-			bool canUseCompactMap = true;
-			for (const auto& range : rootParameter.table)
-			{
-				if (range.startRegister + range.numDescriptors >= 32)
-				{
-					canUseCompactMap = false;
-					break;
-				}
-			}
-
-			HeapDescriptorBindingMapPtr registerOffsetMap;
-			if (canUseCompactMap)
-			{
-				registerOffsetMap = make_shared<HeapDescriptorBindingMapCompact>();
-			}
-			else
-			{
-				registerOffsetMap = make_shared<HeapDescriptorBindingMapGeneral>();
-			}
-
-			for (const auto& range : rootParameter.table)
-			{
-				uint32_t offset = 0;
-				for (uint32_t i = 0; i < range.numDescriptors; ++i)
-				{
-					if (IsDescriptorTypeSRV(range.descriptorType))
-					{
-						registerOffsetMap->SetRegisterOffsetSRV(i + range.startRegister, offset);
-					}
-					else if (IsDescriptorTypeUAV(range.descriptorType))
-					{
-						registerOffsetMap->SetRegisterOffsetUAV(i + range.startRegister, offset);
-					}
-					else if (range.descriptorType == DescriptorType::ConstantBuffer)
-					{
-						registerOffsetMap->SetRegisterOffsetCBV(i + range.startRegister, offset);
-					}
-					else if (range.descriptorType == DescriptorType::RayTracingAccelStruct)
-					{
-						registerOffsetMap->SetRegisterOffsetSRV(i + range.startRegister, offset);
-					}
-					else
-					{
-						assert(range.descriptorType == DescriptorType::Sampler);
-						registerOffsetMap->SetRegisterOffsetSampler(i + range.startRegister, offset);
-					}
-					++offset;
-				}
-			}
-
-			rootSignature->m_registerOffsetMaps.push_back(registerOffsetMap);
-		}
-		else
-		{
-			rootSignature->m_registerOffsetMaps.push_back(nullptr);
-		}
-	}
+	ComputeShaderSetAndBindingMappings(this, rootSignature->m_shaderSetAndBindingMapping, rootSignature->m_pushDataLayout, rootSignatureDesc);
 
 	return rootSignature;
 }

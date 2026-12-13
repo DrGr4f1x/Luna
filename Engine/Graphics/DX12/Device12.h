@@ -22,16 +22,7 @@ namespace Luna::DX12
 {
 
 // Forward declarations
-struct GraphicsPipelineContext;
-
-
-struct DescriptorSetDesc
-{
-	DescriptorHandle descriptorHandle;
-	RootParameter rootParameter;
-	uint32_t numDescriptors{ 0 };
-	bool isSamplerTable{ false };
-};
+class DescriptorHeap;
 
 
 class Device : public IDevice
@@ -41,21 +32,20 @@ public:
 
 	const DeviceCaps& GetDeviceCaps() const override { return m_caps; }
 
-	DescriptorHeapPtr CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers);
+	DescriptorHeapPtr CreateDescriptorHeap(const Luna::DescriptorHeapDesc& descriptorHeapDesc) override;
+	DescriptorPilePtr CreateDescriptorPile(const Luna::DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve = 0) override;
 
 	ColorBufferPtr CreateColorBuffer(const ColorBufferDesc& colorBufferDesc) override;
 	DepthBufferPtr CreateDepthBuffer(const DepthBufferDesc& depthBufferDesc) override;
 	GpuBufferPtr CreateGpuBuffer(const GpuBufferDesc& gpuBufferDesc) override;
 
-	RootSignaturePtr CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc) override;
+	RootSignaturePtr CreateRootSignature(const RootSignatureDesc& rootSignatureDesc) override;
 
 	GraphicsPipelinePtr CreateGraphicsPipeline(const GraphicsPipelineDesc& pipelineDesc) override;
 	ComputePipelinePtr CreateComputePipeline(const ComputePipelineDesc& pipelineDesc) override;
 	MeshletPipelinePtr CreateMeshletPipeline(const MeshletPipelineDesc& pipelineDesc) override;
 
 	QueryHeapPtr CreateQueryHeap(const QueryHeapDesc& queryHeapDesc) override;
-
-	DescriptorSetPtr CreateDescriptorSet(const DescriptorSetDesc& descriptorSetDesc);
 
 	SamplerPtr CreateSampler(const SamplerDesc& samplerDesc) override;
 
@@ -89,6 +79,7 @@ public:
 
 protected:
 	wil::com_ptr<ID3D12DescriptorHeap> CreateDescriptorHeapInternal(uint32_t numDescriptors, D3D12_DESCRIPTOR_HEAP_TYPE type, bool shaderVisible);
+	std::shared_ptr<DescriptorHeap> CreateDescriptorHeap12(const Luna::DescriptorHeapDesc& descriptorHeapDesc);
 
 	wil::com_ptr<D3D12MA::Allocation> AllocateBuffer(const GpuBufferDesc& gpuBufferDesc) const;
 	TexturePtr CreateTextureSimple(TextureDimension dimension, const TextureDesc& textureDesc);

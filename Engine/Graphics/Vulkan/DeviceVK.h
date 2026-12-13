@@ -30,7 +30,8 @@ namespace Luna::VK
 {
 
 // Forward declarations
-class IDescriptorHeapVK;
+class DescriptorHeap;
+class DescriptorHeapBase;
 
 
 struct DescriptorSetDesc
@@ -47,26 +48,20 @@ public:
 
 	const Luna::DeviceCaps& GetDeviceCaps() const override { return m_caps; }
 
-	DescriptorHeapPtr CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers) override;
+	DescriptorHeapPtr CreateDescriptorHeap(const DescriptorHeapDesc& descriptorHeapDesc) override;
+	DescriptorPilePtr CreateDescriptorPile(const DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve = 0) override;
 
 	ColorBufferPtr CreateColorBuffer(const ColorBufferDesc& colorBufferDesc) override;
 	DepthBufferPtr CreateDepthBuffer(const DepthBufferDesc& depthBufferDesc) override;
 	GpuBufferPtr CreateGpuBuffer(const GpuBufferDesc& gpuBufferDesc) override;
 
-	RootSignaturePtr CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc) override;
+	RootSignaturePtr CreateRootSignature(const RootSignatureDesc& rootSignatureDesc) override;
 
 	GraphicsPipelinePtr CreateGraphicsPipeline(const GraphicsPipelineDesc& pipelineDesc) override;
 	ComputePipelinePtr CreateComputePipeline(const ComputePipelineDesc& pipelineDesc) override;
 	MeshletPipelinePtr CreateMeshletPipeline(const MeshletPipelineDesc& pipelineDesc) override;
 
 	QueryHeapPtr CreateQueryHeap(const QueryHeapDesc& queryHeapDesc) override;
-
-	DescriptorSetPtr CreateDescriptorSet(IDescriptorHeapVK* descriptorHeap, const DescriptorSetDesc& descriptorSetDesc);
-	DescriptorSetPtr CreateDescriptorSet(
-		IDescriptorHeapVK* descriptorHeap, 
-		const std::vector<PushDataEntry>& pushDataEntries, 
-		HeapDescriptorBindingMapPtr registerOffsetMap, 
-		const RootParameter& rootParameter);
 
 	SamplerPtr CreateSampler(const SamplerDesc& samplerDesc) override;
 
@@ -93,6 +88,13 @@ public:
 
 	// Small descriptor buffer bound to otherwise-empty descriptor buffer binding slots (descriptor buffer path only)
 	VkBuffer GetPlaceholderDescriptorBuffer(DescriptorHeapType type);
+
+	// Sampler heap bound when the application hasn't bound one, so embedded (static) samplers have a home
+	// (descriptor heap path only)
+	const DescriptorHeap* GetDefaultSamplerHeap();
+
+	// Byte stride between consecutive descriptors in a descriptor heap or descriptor buffer of this type
+	size_t GetDescriptorStride(DescriptorHeapType type) const;
 
 	VkDevice GetVulkanDevice() const { return m_device->Get(); }
 
@@ -125,7 +127,9 @@ protected:
 	TexturePtr CreateTextureSimple(TextureDimension dimension, const TextureDesc& textureDesc);
 
 	RootSignaturePtr CreateRootSignatureForDescriptorBuffer(const RootSignatureDesc& rootSignatureDesc);
-	RootSignaturePtr CreateRootSignatureForDescriptorHeap(const IDescriptorHeapVK* descriptorHeap, const RootSignatureDesc& rootSignatureDesc);
+	RootSignaturePtr CreateRootSignatureForDescriptorHeap(const RootSignatureDesc& rootSignatureDesc);
+
+	std::shared_ptr<DescriptorHeapBase> CreateDescriptorHeapInternal(const DescriptorHeapDesc& descriptorHeapDesc);
 
 	wil::com_ptr<CVkBuffer> CreateAccelerationStructureBuffer(const VkAccelerationStructureBuildSizesInfoKHR& buildSizesInfo);
 	wil::com_ptr<CVkBuffer> CreateRayTracingScratchBuffer(const VkAccelerationStructureBuildSizesInfoKHR& buildSizesInfo);
@@ -152,9 +156,6 @@ protected:
 	// Pipeline cache
 	wil::com_ptr<CVkPipelineCache> m_pipelineCache;
 
-	// Descriptor set cache
-	std::mutex m_descriptorSetMutex;
-
 	// Sampler state cache
 	std::mutex m_samplerMutex;
 	std::unordered_map<size_t, wil::com_ptr<CVkSampler>> m_samplerMap;
@@ -166,6 +167,10 @@ protected:
 	// Placeholder descriptor buffers (resource, sampler)
 	std::mutex m_placeholderDescriptorBufferMutex;
 	std::array<wil::com_ptr<CVkBuffer>, 2> m_placeholderDescriptorBuffers;
+
+	// Default sampler heap (descriptor heap path)
+	std::mutex m_defaultSamplerHeapMutex;
+	std::shared_ptr<DescriptorHeapBase> m_defaultSamplerHeap;
 };
 
 

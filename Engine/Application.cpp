@@ -260,12 +260,6 @@ ColorBufferPtr Application::GetColorBuffer() const
 }
 
 
-DescriptorHeapPtr Application::GetDefaultDescriptorHeap() const
-{
-	return m_defaultDescriptorHeap;
-}
-
-
 void Application::SetDefaultRootPath()
 {
 	if (m_fileSystem)
@@ -299,8 +293,20 @@ void Application::SetDefaultSearchPaths()
 
 void Application::CreateDeviceDependentResources()
 {
-	// Create default descriptor heap
-	m_defaultDescriptorHeap = CreateDescriptorHeap(m_numImageDescriptors, m_numBufferDescriptors, m_numSamplerDescriptors);
+	// Create the default descriptor piles
+	m_resourceDescriptors = CreateDescriptorPile(
+		{
+			.name = "Default Resource Descriptors",
+			.type = DescriptorHeapType::Resource,
+			.numDescriptors = m_numResourceDescriptors 
+		});
+
+	m_samplerDescriptors = CreateDescriptorPile(
+		{
+			.name = "Default Sampler Descriptors",
+			.type = DescriptorHeapType::Sampler,
+			.numDescriptors = m_numSamplerDescriptors 
+		});
 
 	if (m_grid)
 	{
@@ -309,7 +315,7 @@ void Application::CreateDeviceDependentResources()
 
 	if (m_uiOverlay)
 	{
-		m_uiOverlay->SetDescriptorHeap(m_defaultDescriptorHeap);
+		m_uiOverlay->SetDescriptorPiles(m_resourceDescriptors, m_samplerDescriptors);
 		m_uiOverlay->CreateDeviceDependentResources();
 	}
 }
@@ -369,9 +375,48 @@ void Application::UpdateWindowSize()
 }
 
 
-DescriptorHeapPtr Application::CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers)
+DescriptorHeapPtr Application::CreateDescriptorHeap(const DescriptorHeapDesc& descriptorHeapDesc)
 {
-	return m_device->CreateDescriptorHeap(numImages, numBuffers, numSamplers);
+	return m_device->CreateDescriptorHeap(descriptorHeapDesc);
+}
+
+
+DescriptorPilePtr Application::CreateDescriptorPile(const DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve)
+{
+	return m_device->CreateDescriptorPile(descriptorHeapDesc, reserve);
+}
+
+
+DescriptorHandle Application::AllocateDescriptorTable(const RootSignaturePtr& rootSignature, uint32_t rootIndex, initializer_list<TableResource> resources)
+{
+	assert(rootSignature);
+
+	auto& pile = rootSignature->GetRootParameter(rootIndex).IsSamplerTable() ? m_samplerDescriptors : m_resourceDescriptors;
+	const uint32_t index = pile->AllocateTable(rootSignature, rootIndex, resources);
+	return pile->GetHandle(index);
+}
+
+
+DescriptorHandle Application::AllocateDescriptorTable(const RootSignaturePtr& rootSignature, uint32_t rootIndex, uint32_t numVariableDescriptors)
+{
+	assert(rootSignature);
+
+	auto& pile = rootSignature->GetRootParameter(rootIndex).IsSamplerTable() ? m_samplerDescriptors : m_resourceDescriptors;
+	const uint32_t index = pile->AllocateTable(rootSignature, rootIndex, numVariableDescriptors);
+	return pile->GetHandle(index);
+}
+
+
+void Application::UpdateDescriptorTable(DescriptorHandle& table, const RootSignaturePtr& rootSignature, uint32_t rootIndex, initializer_list<TableResource> resources)
+{
+	if (!table)
+	{
+		table = AllocateDescriptorTable(rootSignature, rootIndex, resources);
+	}
+	else
+	{
+		table.heap->SetTable(table.index, rootSignature, rootIndex, resources);
+	}
 }
 
 
@@ -395,13 +440,7 @@ GpuBufferPtr Application::CreateGpuBuffer(const GpuBufferDesc& gpuBufferDesc)
 
 RootSignaturePtr Application::CreateRootSignature(const RootSignatureDesc& rootSignatureDesc)
 {
-	return m_device->CreateRootSignature(m_defaultDescriptorHeap, rootSignatureDesc);
-}
-
-
-RootSignaturePtr Application::CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc)
-{
-	return m_device->CreateRootSignature(descriptorHeap, rootSignatureDesc);
+	return m_device->CreateRootSignature(rootSignatureDesc);
 }
 
 

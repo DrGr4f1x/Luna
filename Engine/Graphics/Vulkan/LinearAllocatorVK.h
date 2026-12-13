@@ -55,11 +55,19 @@ enum
 };
 
 
+// What a linear allocator's pages hold
+enum class LinearAllocatorType
+{
+	Default,				// Constants, vertices, indices (and upload data)
+	ResourceDescriptors		// Transient resource descriptors, bound as a descriptor buffer
+};
+
+
 class LinearAllocatorPageManager
 {
 public:
 
-	LinearAllocatorPageManager();
+	explicit LinearAllocatorPageManager(LinearAllocatorType type = LinearAllocatorType::Default);
 	LinearAllocationPage* RequestPage();
 	LinearAllocationPage* CreateNewPage(size_t pageSize = 0);
 
@@ -78,6 +86,7 @@ private:
 	std::queue<std::pair<uint64_t, LinearAllocationPage*>> m_deletionQueue;
 	std::queue<LinearAllocationPage*> m_availablePages;
 	std::mutex m_mutex;
+	LinearAllocatorType m_type{ LinearAllocatorType::Default };
 };
 
 
@@ -85,8 +94,9 @@ class LinearAllocator
 {
 public:
 
-	LinearAllocator()
-		: m_pageSize(0)
+	explicit LinearAllocator(LinearAllocatorType type = LinearAllocatorType::Default)
+		: m_pageManager{ (type == LinearAllocatorType::ResourceDescriptors) ? &sm_descriptorPageManager : &sm_pageManager }
+		, m_pageSize(0)
 		, m_curOffset(~(size_t)0)
 		, m_curPage(nullptr)
 	{
@@ -102,13 +112,16 @@ public:
 	static void DestroyAll()
 	{
 		sm_pageManager.Destroy();
+		sm_descriptorPageManager.Destroy();
 	}
 
 private:
 	DynAlloc AllocateLargePage(size_t sizeInBytes);
 
 	static LinearAllocatorPageManager sm_pageManager;
+	static LinearAllocatorPageManager sm_descriptorPageManager;
 
+	LinearAllocatorPageManager* m_pageManager{ nullptr };
 	size_t m_pageSize;
 	size_t m_curOffset;
 	LinearAllocationPage* m_curPage{ nullptr };

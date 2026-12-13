@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include "Graphics\DescriptorHeap.h"
 #include "Graphics\Enums.h"
 #include "Graphics\Texture.h"
 
@@ -22,7 +23,6 @@ class CommandContext;
 class ComputeContext;
 class IDepthBuffer;
 class IDescriptorHeap;
-class IDescriptorSet;
 class IGpuBuffer;
 class GraphicsContext;
 class IComputePipeline;
@@ -30,7 +30,6 @@ class IGraphicsPipeline;
 class IMeshletPipeline;
 class IQueryHeap;
 class IRayTracingPipeline;
-class ResourceSet;
 class IRootSignature;
 class ISampler;
 class ShaderBindingTable;
@@ -41,7 +40,6 @@ using ColorBufferPtr = std::shared_ptr<IColorBuffer>;
 using ComputePipelinePtr = std::shared_ptr<IComputePipeline>;
 using DepthBufferPtr = std::shared_ptr<IDepthBuffer>;
 using DescriptorHeapPtr = std::shared_ptr<IDescriptorHeap>;
-using DescriptorSetPtr = std::shared_ptr<IDescriptorSet>;
 using GpuBufferPtr = std::shared_ptr<IGpuBuffer>;
 using GraphicsPipelinePtr = std::shared_ptr<IGraphicsPipeline>;
 using MeshletPipelinePtr = std::shared_ptr<IMeshletPipeline>;
@@ -90,7 +88,8 @@ public:
 	virtual DynAlloc ReserveUploadMemory(size_t sizeInBytes) = 0;
 
 	// Graphics context
-	virtual void ClearUAV(IGpuBuffer* gpuBuffer) = 0;
+	// D3D12 requires the buffer's UAV to be in the bound resource heap; uavHandle locates it.  Vulkan ignores uavHandle.
+	virtual void ClearUAV(IGpuBuffer* gpuBuffer, DescriptorHandle uavHandle) = 0;
 	// TODO: Figure out how to implement this for Vulkan
 	//virtual void ClearUAV(ColorBufferPtr& colorBuffer) = 0;
 	virtual void ClearColor(IColorBuffer* colorBuffer) = 0;
@@ -128,7 +127,7 @@ public:
 	virtual void SetShadingRate(ShadingRate shadingRate, const ShadingRateCombiner shadingRateCombiners[2]) = 0;
 
 	// Descriptor heaps
-	virtual void BindDescriptorHeap(IDescriptorHeap* descriptorHeap) = 0;
+	virtual void SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap) = 0;
 
 	// Root constants in DirectX, push constants in Vulkan
 	virtual void SetConstantArray(CommandListType type, uint32_t rootIndex, uint32_t numConstants, const void* constants, uint32_t offset) = 0;
@@ -144,8 +143,7 @@ public:
 	virtual void SetRootUAV(CommandListType type, uint32_t rootIndex, const IGpuBuffer* gpuBuffer, size_t offsetInBytes) = 0;
 
 	// Descriptor tables
-	virtual void SetDescriptors(CommandListType type, uint32_t rootIndex, IDescriptorSet* descriptorSet) = 0;
-	virtual void SetResources(CommandListType type, ResourceSet& resourceSet) = 0;
+	virtual void SetDescriptorTable(CommandListType type, uint32_t rootIndex, DescriptorHandle firstDescriptor) = 0;
 
 	virtual void SetIndexBuffer(const IGpuBuffer* gpuBuffer) = 0;
 	virtual void SetVertexBuffer(uint32_t slot, const IGpuBuffer* gpuBuffer) = 0;
@@ -257,7 +255,7 @@ public:
 		return CommandContext::Begin(id).GetGraphicsContext();
 	}
 
-	void ClearUAV(const GpuBufferPtr& gpuBuffer);
+	void ClearUAV(const GpuBufferPtr& gpuBuffer, DescriptorHandle uavHandle);
 	//void ClearUAV(const ColorBufferPtr& colorBuffer);
 	void ClearColor(const ColorBufferPtr& colorBuffer);
 	void ClearColor(const ColorBufferPtr& colorBuffer, Color clearColor);
@@ -292,8 +290,10 @@ public:
 	void SetShadingRate(ShadingRate shadingRate);
 	void SetShadingRate(ShadingRate shadingRate, const ShadingRateCombiner shadingRateCombiner[2]);
 
-	// Descriptor heaps
-	void BindDescriptorHeap(const DescriptorHeapPtr& descriptorHeap);
+	// Descriptor heaps.  Tables are bound to locations in these heaps (see SetDescriptorTable).
+	void SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap);
+	void SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap, const DescriptorHeapPtr& samplerHeap);
+	void SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap = nullptr);
 
 	// Root constants in DirectX, push constants in Vulkan
 	void SetConstantArray(uint32_t rootIndex, uint32_t numConstants, const void* constants);
@@ -309,9 +309,10 @@ public:
 	void SetRootSRV(uint32_t rootIndex, const GpuBufferPtr& gpuBuffer, size_t offsetInBytes = 0);
 	void SetRootUAV(uint32_t rootIndex, const GpuBufferPtr& gpuBuffer, size_t offsetInBytes = 0);
 
-	// Descriptor tables
-	void SetDescriptors(uint32_t rootIndex, const DescriptorSetPtr& descriptorSet);
-	void SetResources(ResourceSet& resourceSet);
+	// Descriptor tables.  The table's descriptors are read from consecutive indices of firstDescriptor's
+	// heap (resource or sampler, matching the table), starting at firstDescriptor.  If that heap isn't
+	// bound yet, it's bound here (the other heap type is left as is).
+	void SetDescriptorTable(uint32_t rootIndex, DescriptorHandle firstDescriptor);
 
 	void SetIndexBuffer(const GpuBufferPtr& gpuBuffer);
 	void SetVertexBuffer(uint32_t slot, const GpuBufferPtr& gpuBuffer);
@@ -343,8 +344,11 @@ public:
 	void SetRootSignature(const RootSignaturePtr& rootSignature);
 	void SetComputePipeline(const ComputePipelinePtr& computePipeline);
 
-	// Descriptor heaps
-	void BindDescriptorHeap(const DescriptorHeapPtr& descriptorHeap);
+
+	// Descriptor heaps.  Tables are bound to locations in these heaps (see SetDescriptorTable).
+	void SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap);
+	void SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap, const DescriptorHeapPtr& samplerHeap);
+	void SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap = nullptr);
 
 	// Root constants in DirectX, push constants in Vulkan
 	void SetConstantArray(uint32_t rootIndex, uint32_t numConstants, const void* constants);
@@ -360,9 +364,11 @@ public:
 	void SetRootSRV(uint32_t rootIndex, const GpuBufferPtr& gpuBuffer, size_t offsetInBytes = 0);
 	void SetRootUAV(uint32_t rootIndex, const GpuBufferPtr& gpuBuffer, size_t offsetInBytes = 0);
 
-	// Descriptor tables
-	void SetDescriptors(uint32_t rootIndex, const DescriptorSetPtr& descriptorSet);
-	void SetResources(ResourceSet& resourceSet);
+
+	// Descriptor tables.  The table's descriptors are read from consecutive indices of firstDescriptor's
+	// heap (resource or sampler, matching the table), starting at firstDescriptor.  If that heap isn't
+	// bound yet, it's bound here (the other heap type is left as is).
+	void SetDescriptorTable(uint32_t rootIndex, DescriptorHandle firstDescriptor);
 
 	// Dynamic SRVs, using DynamicDescriptorHeap
 	void SetSRV(uint32_t rootIndex, uint32_t srvRegister, ColorBufferPtr& colorBuffer);
@@ -512,9 +518,9 @@ inline void CommandContext::BeginFrame()
 }
 
 
-inline void GraphicsContext::ClearUAV(const GpuBufferPtr& gpuBuffer)
+inline void GraphicsContext::ClearUAV(const GpuBufferPtr& gpuBuffer, DescriptorHandle uavHandle)
 {
-	m_contextImpl->ClearUAV(gpuBuffer.get());
+	m_contextImpl->ClearUAV(gpuBuffer.get(), uavHandle);
 }
 
 
@@ -708,9 +714,21 @@ inline void GraphicsContext::SetShadingRate(ShadingRate shadingRate, const Shadi
 }
 
 
-inline void GraphicsContext::BindDescriptorHeap(const DescriptorHeapPtr& descriptorHeap)
+inline void GraphicsContext::SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap)
 {
-	m_contextImpl->BindDescriptorHeap(descriptorHeap.get());
+	m_contextImpl->SetDescriptorHeaps(resourceHeap.get(), nullptr);
+}
+
+
+inline void GraphicsContext::SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap, const DescriptorHeapPtr& samplerHeap)
+{
+	m_contextImpl->SetDescriptorHeaps(resourceHeap.get(), samplerHeap.get());
+}
+
+
+inline void GraphicsContext::SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap)
+{
+	m_contextImpl->SetDescriptorHeaps(resourceHeap, samplerHeap);
 }
 
 
@@ -774,15 +792,9 @@ inline void GraphicsContext::SetRootUAV(uint32_t rootIndex, const GpuBufferPtr& 
 }
 
 
-inline void GraphicsContext::SetDescriptors(uint32_t rootIndex, const DescriptorSetPtr& descriptorSet)
+inline void GraphicsContext::SetDescriptorTable(uint32_t rootIndex, DescriptorHandle firstDescriptor)
 {
-	m_contextImpl->SetDescriptors(CommandListType::Graphics, rootIndex, descriptorSet.get());
-}
-
-
-inline void GraphicsContext::SetResources(ResourceSet& resourceSet)
-{
-	m_contextImpl->SetResources(CommandListType::Graphics, resourceSet);
+	m_contextImpl->SetDescriptorTable(CommandListType::Graphics, rootIndex, firstDescriptor);
 }
 
 
@@ -884,9 +896,21 @@ inline void ComputeContext::SetComputePipeline(const ComputePipelinePtr& compute
 }
 
 
-inline void ComputeContext::BindDescriptorHeap(const DescriptorHeapPtr& descriptorHeap)
+inline void ComputeContext::SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap)
 {
-	m_contextImpl->BindDescriptorHeap(descriptorHeap.get());
+	m_contextImpl->SetDescriptorHeaps(resourceHeap.get(), nullptr);
+}
+
+
+inline void ComputeContext::SetDescriptorHeaps(const DescriptorHeapPtr& resourceHeap, const DescriptorHeapPtr& samplerHeap)
+{
+	m_contextImpl->SetDescriptorHeaps(resourceHeap.get(), samplerHeap.get());
+}
+
+
+inline void ComputeContext::SetDescriptorHeaps(IDescriptorHeap* resourceHeap, IDescriptorHeap* samplerHeap)
+{
+	m_contextImpl->SetDescriptorHeaps(resourceHeap, samplerHeap);
 }
 
 
@@ -950,15 +974,9 @@ inline void ComputeContext::SetRootUAV(uint32_t rootIndex, const GpuBufferPtr& g
 }
 
 
-inline void ComputeContext::SetDescriptors(uint32_t rootIndex, const DescriptorSetPtr& descriptorSet)
+inline void ComputeContext::SetDescriptorTable(uint32_t rootIndex, DescriptorHandle firstDescriptor)
 {
-	m_contextImpl->SetDescriptors(CommandListType::Compute, rootIndex, descriptorSet.get());
-}
-
-
-inline void ComputeContext::SetResources(ResourceSet& resourceSet)
-{
-	m_contextImpl->SetResources(CommandListType::Compute, resourceSet);
+	m_contextImpl->SetDescriptorTable(CommandListType::Compute, rootIndex, firstDescriptor);
 }
 
 

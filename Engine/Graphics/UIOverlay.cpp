@@ -47,9 +47,10 @@ void UIOverlay::Update()
 }
 
 
-void UIOverlay::SetDescriptorHeap(DescriptorHeapPtr descriptorHeap)
+void UIOverlay::SetDescriptorPiles(DescriptorPilePtr resourcePile, DescriptorPilePtr samplerPile)
 {
-	m_descriptorHeap = descriptorHeap;
+	m_resourcePile = resourcePile;
+	m_samplerPile = samplerPile;
 }
 
 
@@ -58,14 +59,14 @@ void UIOverlay::CreateDeviceDependentResources()
 	LogNotice(LogUI) << "Starting up UI overlay" << std::endl;
 
 	InitImGui();
-	InitDescriptorHeap();
+	InitDescriptorPiles();
 	InitRootSignature();
 	InitFontTex();
 
 	// Create constant buffer
 	m_vsConstantBuffer = CreateConstantBuffer("UIOverlay Constant Buffer", 1, sizeof(VSConstants));
 
-	InitResourceSet();
+	InitDescriptors();
 }
 
 
@@ -97,8 +98,10 @@ void UIOverlay::Render(GraphicsContext& context)
 
 	context.SetPrimitiveTopology(PrimitiveTopology::TriangleList);
 
-	context.BindDescriptorHeap(m_descriptorHeap);
-	context.SetResources(m_resources);
+	context.SetDescriptorHeaps(m_resourcePile, m_samplerPile);
+	context.SetDescriptorTable(0, m_resourcePile->GetHandle(m_cbvIndex));
+	context.SetDescriptorTable(1, m_resourcePile->GetHandle(m_fontSrvIndex));
+	context.SetDescriptorTable(2, m_samplerPile->GetHandle(m_fontSamplerIndex));
 
 	// Gather dynamic vertices and indices
 	{
@@ -305,7 +308,7 @@ void UIOverlay::InitRootSignature()
 		}
 	};
 
-	m_rootSignature = m_application->CreateRootSignature(m_descriptorHeap, rootSignatureDesc);
+	m_rootSignature = m_application->CreateRootSignature(rootSignatureDesc);
 }
 
 
@@ -390,26 +393,44 @@ void UIOverlay::InitFontTex()
 }
 
 
-void UIOverlay::InitDescriptorHeap()
+void UIOverlay::InitDescriptorPiles()
 {
-	if (!m_descriptorHeap)
+	if (!m_resourcePile)
 	{
-		m_descriptorHeap = m_application->CreateDescriptorHeap(1, 1, 1);
+		m_resourcePile = m_application->CreateDescriptorPile(
+			{ 
+				.name = "UIOverlay Resource Descriptors", 
+				.type = DescriptorHeapType::Resource, 
+				.numDescriptors = 2 
+			});
+	}
+
+	if (!m_samplerPile)
+	{
+		m_samplerPile = m_application->CreateDescriptorPile(
+			{ 
+				.name = "UIOverlay Sampler Descriptors", 
+				.type = DescriptorHeapType::Sampler, 
+				.numDescriptors = 1 
+			});
 	}
 }
 
 
-void UIOverlay::InitResourceSet()
+void UIOverlay::InitDescriptors()
 {
-	// Make sure we have a descriptor heap at this point, either by calling
-	// SetDescriptorHeap(...) or InitDescriptorHeap() first.
-	assert(m_descriptorHeap);
+	// Make sure we have descriptor piles at this point, either by calling
+	// SetDescriptorPiles(...) or InitDescriptorHeap() first.
+	assert(m_resourcePile && m_samplerPile);
 
-	m_rootSignature->SetDescriptorHeap(m_descriptorHeap);
-	m_resources.Initialize(m_rootSignature);
-	m_resources.SetCBV(0, 0, m_vsConstantBuffer);
-	m_resources.SetSRV(1, 0, m_fontTex);
-	m_resources.SetSampler(2, 0, m_fontSampler);
+	// The overlay's root signature has a single-descriptor table per root parameter
+	m_cbvIndex = m_resourcePile->Allocate();
+	m_fontSrvIndex = m_resourcePile->Allocate();
+	m_fontSamplerIndex = m_samplerPile->Allocate();
+
+	m_resourcePile->SetCBV(m_cbvIndex, m_vsConstantBuffer);
+	m_resourcePile->SetSRV(m_fontSrvIndex, m_fontTex);
+	m_samplerPile->SetSampler(m_fontSamplerIndex, m_fontSampler);
 }
 
 

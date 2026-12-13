@@ -12,7 +12,6 @@
 
 #include "Graphics\DescriptorHeap.h"
 
-#include "Graphics\Vulkan\DescriptorAllocationVK.h"
 #include "Graphics\Vulkan\VulkanCommon.h"
 
 
@@ -20,183 +19,111 @@ namespace Luna::VK
 {
 
 // Forward declarations
+class BufferRootSignature;
 class Device;
 
 
-class IDescriptorHeapVK : public IDescriptorHeap
-{
-public:
-	virtual DescriptorAllocation AllocateDescriptorMemory(DescriptorHeapType heapType, VkDescriptorSetLayout vkDescriptorSetLayout) = 0;
-
-	virtual DescriptorAllocation AllocateDescriptors(DescriptorClass descriptorClass, uint32_t numDescriptors) = 0;
-
-	virtual DescriptorManagement GetDescriptorManagement() const = 0;
-
-	virtual VkBuffer GetBuffer(DescriptorHeapType heapType) const = 0;
-
-	virtual VkBindHeapInfoEXT GetBindInfo(DescriptorHeapType heapType) const = 0;
-
-	virtual uint32_t GetNumImageDescriptors() const = 0;
-	virtual uint32_t GetNumBufferDescriptors() const = 0;
-	virtual uint32_t GetNumSamplerDescriptors() const = 0;
-	virtual uint32_t GetNumResourceDescriptors() const = 0;
-
-	// Byte offset of the buffer descriptor region in the resource heap (descriptor heap only)
-	virtual uint32_t GetBufferDescriptorOffset() const = 0;
-};
-
-
-// A page of descriptors in the dynamic region of a DescriptorHeap, handed out to command contexts
-// for dynamic descriptors (CommandContext::SetSRV, etc.).  See DynamicDescriptorHeap.
-struct DynamicDescriptorPage
-{
-	uint32_t pageIndex{ ~0u };
-	uint32_t firstIndex{ 0 };	// Heap index of the page's first descriptor, i.e. the value written to push data
-	uint32_t numDescriptors{ 0 };
-	std::byte* mem{ nullptr };	// Mapped memory of the page's first descriptor
-};
-
-
-class DescriptorHeap : public IDescriptorHeapVK
+// Common state of the two Vulkan descriptor heap implementations: a host-visible, persistently mapped
+// buffer holding Count() descriptors at a fixed stride.  Descriptor i lives at byte offset i * stride,
+// except inside tables allocated with AllocateTable on a DescriptorBuffer (see below).
+class DescriptorHeapBase : public IDescriptorPile
 {
 	friend class Device;
 
 public:
-	// Dynamic descriptor region, appended to each class of descriptors in the heap.  Each command
-	// context grabs one page per descriptor class at a time and sub-allocates descriptor tables from it.
-	static constexpr uint32_t DynamicImagePageSize{ 256 };
-	static constexpr uint32_t DynamicBufferPageSize{ 256 };
-	static constexpr uint32_t DynamicSamplerPageSize{ 64 };
-	static constexpr uint32_t NumDynamicImagePages{ 32 };
-	static constexpr uint32_t NumDynamicBufferPages{ 32 };
-	static constexpr uint32_t NumDynamicSamplerPages{ 16 };
+	~DescriptorHeapBase() override;
 
-	static constexpr uint32_t GetDynamicPageSize(DescriptorClass descriptorClass) noexcept
-	{
-		switch (descriptorClass)
-		{
-		case DescriptorClass::Image:	return DynamicImagePageSize;
-		case DescriptorClass::Buffer:	return DynamicBufferPageSize;
-		default:						return DynamicSamplerPageSize;
-		}
-	}
+	DescriptorHeapType GetType() const noexcept override { return m_type; }
+	uint32_t Count() const noexcept override { return m_numDescriptors; }
 
-	~DescriptorHeap() override;
+	virtual DescriptorManagement GetDescriptorManagement() const noexcept = 0;
 
-	DescriptorAllocation AllocateDescriptorMemory(DescriptorHeapType heapType, VkDescriptorSetLayout vkDescriptorSetLayout) override;
+	VkBuffer GetBuffer() const noexcept;
+	size_t GetStride() const noexcept { return m_stride; }
+	VkDeviceSize GetOffset(uint32_t index) const noexcept { return (VkDeviceSize)index * m_stride; }
 
-	DescriptorAllocation AllocateDescriptors(DescriptorClass descriptorClass, uint32_t numDescriptors) override;
+protected:
+	void CopyRawDescriptor(size_t byteOffset, const IDescriptor* descriptor);
 
-	DescriptorManagement GetDescriptorManagement() const override { return DescriptorManagement::Heap; }
-
-	VkBuffer GetBuffer(DescriptorHeapType heapType) const override;
-
-	VkBindHeapInfoEXT GetBindInfo(DescriptorHeapType heapType) const override;
-
-	uint32_t GetNumImageDescriptors() const override { return m_numImageDescriptors; }
-	uint32_t GetNumBufferDescriptors() const override { return m_numBufferDescriptors; }
-	uint32_t GetNumSamplerDescriptors() const override { return m_numSamplerDescriptors; }
-	uint32_t GetNumResourceDescriptors() const override { return m_numImageDescriptors + m_numBufferDescriptors; }
-
-	uint32_t GetBufferDescriptorOffset() const override { return m_bufferDescriptorOffset; }
-
-	// Dynamic descriptor pages.  Pages are recycled once the GPU is done with them (fenceValue).
-	DynamicDescriptorPage RequestDynamicPage(DescriptorClass descriptorClass);
-	void DiscardDynamicPages(DescriptorClass descriptorClass, uint64_t fenceValue, const std::vector<uint32_t>& pageIndices);
-
-private:
+protected:
 	Device* m_device{ nullptr };
-
-	struct HeapState
-	{
-		wil::com_ptr<CVkBuffer> descriptorHeap;
-		VkBindHeapInfoEXT bindInfo{};
-		std::byte* bufferHead{ nullptr };
-	};
-
-	HeapState m_resourceState{};
-	HeapState m_samplerState{};
-
-	// Initial capacity
-	uint32_t m_numImageDescriptors{ 0 };
-	uint32_t m_numBufferDescriptors{ 0 };
-	uint32_t m_numSamplerDescriptors{ 0 };
-
-	// Current allocation
-	uint32_t m_numAllocatedImageDescriptors{ 0 };
-	uint32_t m_numAllocatedBufferDescriptors{ 0 };
-	uint32_t m_numAllocatedSamplerDescriptors{ 0 };
-
-	// Offset to each sub-buffer
-	uint32_t m_imageDescriptorOffset{ 0 };
-	uint32_t m_bufferDescriptorOffset{ 0 };
-	uint32_t m_samplerDescriptorOffset{ 0 };
-
-	// Dynamic descriptor page pools, indexed by DescriptorClass
-	struct DynamicPagePool
-	{
-		uint32_t firstIndex{ 0 };		// Heap index of the first dynamic descriptor of this class
-		uint32_t pageSize{ 0 };			// Descriptors per page
-		uint32_t numPages{ 0 };
-		size_t descriptorSize{ 0 };
-		std::byte* mem{ nullptr };		// Mapped memory of the first dynamic descriptor of this class
-		std::queue<uint32_t> availablePages;
-		std::queue<std::pair<uint64_t, uint32_t>> retiredPages;
-	};
-	std::mutex m_dynamicPageMutex;
-	std::array<DynamicPagePool, 3> m_dynamicPagePools;
-
-private:
-	size_t GetImageDescriptorSize() const;
-	size_t GetBufferDescriptorSize() const;
-	size_t GetSamplerDescriptorSize() const;
-
-	void InitDynamicPagePool(DescriptorClass descriptorClass, uint32_t firstIndex, uint32_t pageSize, uint32_t numPages, size_t descriptorSize, std::byte* mem);
+	wil::com_ptr<CVkBuffer> m_buffer;
+	std::byte* m_mappedMemory{ nullptr };
+	size_t m_sizeInBytes{ 0 };				// Usable size, excluding any reserved range
+	DescriptorHeapType m_type{ DescriptorHeapType::Resource };
+	uint32_t m_numDescriptors{ 0 };
+	size_t m_stride{ 0 };
 };
 
 
-class DescriptorBuffer : public IDescriptorHeapVK
+// VK_EXT_descriptor_heap.  Root signature tables are mapped to the heap with
+// VK_DESCRIPTOR_MAPPING_SOURCE_HEAP_WITH_PUSH_INDEX_EXT: the table's first heap index goes in push data,
+// and each range is found at a constant offset from it.  So, like D3D12, a table is just a heap index.
+class DescriptorHeap final : public DescriptorHeapBase
 {
 	friend class Device;
 
 public:
-	~DescriptorBuffer() override;
+	DescriptorManagement GetDescriptorManagement() const noexcept override { return DescriptorManagement::Heap; }
 
-	DescriptorAllocation AllocateDescriptorMemory(DescriptorHeapType heapType, VkDescriptorSetLayout vkDescriptorSetLayout) override;
+	const VkBindHeapInfoEXT& GetBindInfo() const noexcept { return m_bindInfo; }
 
-	DescriptorAllocation AllocateDescriptors(DescriptorClass descriptorClass, uint32_t numDescriptors) override;
-
-	DescriptorManagement GetDescriptorManagement() const override { return DescriptorManagement::Buffer; }
-
-	VkBuffer GetBuffer(DescriptorHeapType heapType) const override;
-
-	VkBindHeapInfoEXT GetBindInfo(DescriptorHeapType heapType) const override { assert(false);  return VkBindHeapInfoEXT{}; }
-
-	uint32_t GetNumImageDescriptors() const { assert(false);  return 0; }
-	uint32_t GetNumBufferDescriptors() const { assert(false);  return 0; }
-	uint32_t GetNumSamplerDescriptors() const { return m_numSamplerDescriptors; }
-	uint32_t GetNumResourceDescriptors() const { return m_numResourceDescriptors; }
-
-	uint32_t GetBufferDescriptorOffset() const override { assert(false); return 0; }
+protected:
+	void WriteDescriptor(uint32_t index, const IDescriptor* descriptor) override;
 
 private:
-	Device* m_device{ nullptr };
+	VkBindHeapInfoEXT m_bindInfo{ VK_STRUCTURE_TYPE_BIND_HEAP_INFO_EXT };
+};
 
-	struct BufferState
+
+// VK_EXT_descriptor_buffer fallback.  A table is bound with vkCmdSetDescriptorBufferOffsetsEXT at the
+// byte offset of its first heap index, and the driver decides where each binding sits from there
+// (vkGetDescriptorSetLayoutBindingOffsetEXT).  AllocateTable records the table's layout, reserves enough
+// heap indices to cover it, and from then on writes to the table's indices land where the layout wants
+// them.  Indices outside a recorded table use the uniform stride, which is correct for single-descriptor
+// tables.
+class DescriptorBuffer final : public DescriptorHeapBase
+{
+	friend class Device;
+
+public:
+	DescriptorManagement GetDescriptorManagement() const noexcept override { return DescriptorManagement::Buffer; }
+
+	// Checks (in debug builds) that the table starting at index can be bound to the root parameter
+	bool ValidateTable(uint32_t index, const BufferRootSignature* rootSignature, uint32_t rootIndex) const;
+
+protected:
+	void WriteDescriptor(uint32_t index, const IDescriptor* descriptor) override;
+
+	uint32_t GetTableFootprint(const IRootSignature* rootSignature, uint32_t rootIndex, uint32_t numDescriptors) const override;
+	void OnTableAllocated(uint32_t start, uint32_t numDescriptors, uint32_t footprint, const IRootSignature* rootSignature, uint32_t rootIndex) override;
+
+private:
+	// A run of consecutive table slots that share a binding.  Non-array ranges get one run per descriptor
+	// (each descriptor is its own binding); array ranges get one run.
+	struct BindingRun
 	{
-		size_t alignment{ 0 };
-		size_t bufferSize{ 0 };
-		size_t freeSpace{ 0 };
-		std::byte* bufferHead{ nullptr };
-		std::byte* initialHead{ nullptr };
-		wil::com_ptr<CVkBuffer> descriptorBuffer;
+		uint32_t firstSlot{ 0 };
+		uint32_t numSlots{ 0 };
+		VkDeviceSize bindingOffset{ 0 };
 	};
 
-	uint32_t m_numResourceDescriptors{ 0 };
-	uint32_t m_numSamplerDescriptors{ 0 };
+	struct TableLayout
+	{
+		uint32_t start{ 0 };
+		uint32_t numDescriptors{ 0 };
+		uint32_t footprint{ 0 };
+		size_t layoutHash{ 0 };
+		std::vector<BindingRun> runs;
+	};
 
-	BufferState m_resourceBuffer{};
-	BufferState m_samplerBuffer{};
+	std::vector<BindingRun> ComputeBindingRuns(const BufferRootSignature* rootSignature, uint32_t rootIndex, uint32_t numDescriptors) const;
+	const TableLayout* FindTable(uint32_t index) const;
+
+private:
+	// Sorted by start (the pile allocates upwards)
+	mutable std::shared_mutex m_tableMutex;
+	std::vector<TableLayout> m_tables;
 };
 
 } // namespace Luna::VK

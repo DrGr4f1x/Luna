@@ -114,20 +114,33 @@ public:
 	ColorBufferPtr GetColorBuffer() const;
 	DepthBufferPtr GetDepthBuffer() const { return m_depthBuffer; }
 
-	// Default descriptor heap
-	DescriptorHeapPtr GetDefaultDescriptorHeap() const;
+	// Default descriptor piles (shader-visible), created with the device.  Bind them with
+	// context.SetDescriptorHeaps(GetResourceDescriptors(), GetSamplerDescriptors()).
+	const DescriptorPilePtr& GetResourceDescriptors() const noexcept { return m_resourceDescriptors; }
+	const DescriptorPilePtr& GetSamplerDescriptors() const noexcept { return m_samplerDescriptors; }
+
+	// Allocates a root signature table from the default resource pile (or the sampler pile, for a sampler
+	// table), optionally writing its descriptors (see IDescriptorHeap::SetTable).  Bind the returned
+	// handle with context.SetDescriptorTable(rootIndex, handle).
+	DescriptorHandle AllocateDescriptorTable(const RootSignaturePtr& rootSignature, uint32_t rootIndex, std::initializer_list<TableResource> resources = {});
+	DescriptorHandle AllocateDescriptorTable(const RootSignaturePtr& rootSignature, uint32_t rootIndex, uint32_t numVariableDescriptors);
+
+	// Writes a table's descriptors, allocating the table first if it isn't yet.  The piles never free, so
+	// use this for tables that are rewritten when their resources are recreated (e.g. on a window size
+	// change).  Only call it while the GPU isn't using the table.
+	void UpdateDescriptorTable(DescriptorHandle& table, const RootSignaturePtr& rootSignature, uint32_t rootIndex, std::initializer_list<TableResource> resources);
 
 	const Camera* GetCamera() const { return &m_camera; }
 
 	const ApplicationInfo& GetInfo() const { return m_appInfo; }
 
 	// Wrappers for graphics resource creation
-	DescriptorHeapPtr CreateDescriptorHeap(uint32_t numImages, uint32_t numBuffers, uint32_t numSamplers);
+	DescriptorHeapPtr CreateDescriptorHeap(const DescriptorHeapDesc& descriptorHeapDesc);
+	DescriptorPilePtr CreateDescriptorPile(const DescriptorHeapDesc& descriptorHeapDesc, uint32_t reserve = 0);
 	ColorBufferPtr CreateColorBuffer(const ColorBufferDesc& colorBufferDesc);
 	DepthBufferPtr CreateDepthBuffer(const DepthBufferDesc& depthBufferDesc);
 	GpuBufferPtr CreateGpuBuffer(const GpuBufferDesc& gpuBufferDesc);
 	RootSignaturePtr CreateRootSignature(const RootSignatureDesc& rootSignatureDesc);
-	RootSignaturePtr CreateRootSignature(DescriptorHeapPtr descriptorHeap, const RootSignatureDesc& rootSignatureDesc);
 	GraphicsPipelinePtr CreateGraphicsPipeline(const GraphicsPipelineDesc& pipelineDesc);
 	ComputePipelinePtr CreateComputePipeline(const ComputePipelineDesc& pipelineDesc);
 	MeshletPipelinePtr CreateMeshletPipeline(const MeshletPipelineDesc& pipelineDesc);
@@ -200,11 +213,11 @@ protected:
 	IDevice* m_device{ nullptr };
 	DepthBufferPtr m_depthBuffer;
 
-	// Default descriptor heap
-	DescriptorHeapPtr m_defaultDescriptorHeap;
-	uint32_t m_numImageDescriptors{ 1024 };
-	uint32_t m_numBufferDescriptors{ 1024 };
-	uint32_t m_numSamplerDescriptors{ 64 };
+	// Default descriptor piles.  Sizes can be changed in Configure.
+	DescriptorPilePtr m_resourceDescriptors;
+	DescriptorPilePtr m_samplerDescriptors;
+	uint32_t m_numResourceDescriptors{ 4096 };
+	uint32_t m_numSamplerDescriptors{ 128 };
 
 	Color m_gridColor{ DirectX::Colors::WhiteSmoke };
 

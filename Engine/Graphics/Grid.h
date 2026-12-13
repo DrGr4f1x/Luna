@@ -12,7 +12,6 @@
 
 #include "Graphics\GpuBuffer.h"
 #include "Graphics\PipelineState.h"
-#include "Graphics\ResourceSet.h"
 #include "Graphics\RootSignature.h"
 
 

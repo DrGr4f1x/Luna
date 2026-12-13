@@ -36,13 +36,12 @@
     <ClCompile Include="Graphics\Camera.cpp" />
     <ClCompile Include="Graphics\CommandContext.cpp" />
     <ClCompile Include="Graphics\CommonStates.cpp" />
+    <ClCompile Include="Graphics\DescriptorHeap.cpp" />
     <ClCompile Include="Graphics\DeviceCaps.cpp" />
     <ClCompile Include="Graphics\DX12\ColorBuffer12.cpp" />
     <ClCompile Include="Graphics\DX12\DepthBuffer12.cpp" />
     <ClCompile Include="Graphics\DX12\Descriptor12.cpp" />
     <ClCompile Include="Graphics\DX12\DescriptorHeap12.cpp" />
-    <ClCompile Include="Graphics\DX12\DescriptorOffsetTable12.cpp" />
-    <ClCompile Include="Graphics\DX12\DescriptorSet12.cpp" />
     <ClCompile Include="Graphics\DX12\Device12.cpp" />
     <ClCompile Include="Graphics\DX12\DeviceCaps12.cpp" />
     <ClCompile Include="Graphics\DX12\CommandAllocatorPool12.cpp" />
@@ -56,7 +55,6 @@
     <ClCompile Include="Graphics\DX12\PipelineStateUtil12.cpp" />
     <ClCompile Include="Graphics\DX12\Queue12.cpp" />
     <ClCompile Include="Graphics\DX12\RayTracing\RayTracingPipeline12.cpp" />
-    <ClCompile Include="Graphics\DX12\RootSignature12.cpp" />
     <ClCompile Include="Graphics\DX12\Sampler12.cpp" />
     <ClCompile Include="Graphics\DX12\Shader12.cpp" />
     <ClCompile Include="Graphics\DX12\Texture12.cpp" />
@@ -70,8 +68,6 @@
     <ClCompile Include="Graphics\Loaders\STBTextureLoader.cpp" />
     <ClCompile Include="Graphics\Model.cpp" />
     <ClCompile Include="Graphics\RayTracing\ShaderBindingTable.cpp" />
-    <ClCompile Include="Graphics\ResourceSet.cpp" />
-    <ClCompile Include="Graphics\RootSignature.cpp" />
     <ClCompile Include="Graphics\Shader.cpp" />
     <ClCompile Include="Graphics\Texture.cpp" />
     <ClCompile Include="Graphics\UIOverlay.cpp" />
@@ -79,7 +75,6 @@
     <ClCompile Include="Graphics\Vulkan\DepthBufferVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\DescriptorHeapVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\DescriptorSetLayoutVK.cpp" />
-    <ClCompile Include="Graphics\Vulkan\DescriptorSetVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\DescriptorVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\DeviceVK.cpp" />
     <ClCompile Include="Graphics\Vulkan\GpuBufferVK.cpp" />
@@ -144,7 +139,6 @@
     <ClInclude Include="Graphics\DepthBuffer.h" />
     <ClInclude Include="Graphics\Descriptor.h" />
     <ClInclude Include="Graphics\DescriptorHeap.h" />
-    <ClInclude Include="Graphics\DescriptorSet.h" />
     <ClInclude Include="Graphics\Device.h" />
     <ClInclude Include="Graphics\DeviceCaps.h" />
     <ClInclude Include="Graphics\DeviceManager.h" />
@@ -153,8 +147,6 @@
     <ClInclude Include="Graphics\DX12\Descriptor12.h" />
     <ClInclude Include="Graphics\DX12\DescriptorHandle12.h" />
     <ClInclude Include="Graphics\DX12\DescriptorHeap12.h" />
-    <ClInclude Include="Graphics\DX12\DescriptorOffsetTable12.h" />
-    <ClInclude Include="Graphics\DX12\DescriptorSet12.h" />
     <ClInclude Include="Graphics\DX12\Device12.h" />
     <ClInclude Include="Graphics\DX12\DeviceCaps12.h" />
     <ClInclude Include="Graphics\DX12\CommandAllocatorPool12.h" />
@@ -196,7 +188,6 @@
     <ClInclude Include="Graphics\RayTracing\RayTracingGeometry.h" />
     <ClInclude Include="Graphics\RayTracing\RayTracingPipeline.h" />
     <ClInclude Include="Graphics\RayTracing\ShaderBindingTable.h" />
-    <ClInclude Include="Graphics\ResourceSet.h" />
     <ClInclude Include="Graphics\RootSignature.h" />
     <ClInclude Include="Graphics\Sampler.h" />
     <ClInclude Include="Graphics\Shader.h" />
@@ -207,7 +198,6 @@
     <ClInclude Include="Graphics\Vulkan\DescriptorAllocationVK.h" />
     <ClInclude Include="Graphics\Vulkan\DescriptorHeapVK.h" />
     <ClInclude Include="Graphics\Vulkan\DescriptorSetLayoutVK.h" />
-    <ClInclude Include="Graphics\Vulkan\DescriptorSetVK.h" />
     <ClInclude Include="Graphics\Vulkan\DescriptorVK.h" />
     <ClInclude Include="Graphics\Vulkan\DeviceVK.h" />
     <ClInclude Include="Graphics\Vulkan\GpuBufferVK.h" />
