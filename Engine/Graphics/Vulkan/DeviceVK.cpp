@@ -2301,7 +2301,6 @@ DescriptorSetLayoutPtr Device::CreateDescriptorSetLayout(const RootParameter& ro
 	vector<VkDescriptorBindingFlags> bindingFlags;
 	bindings.reserve(numBindings);
 	bindingFlags.reserve(numBindings);
-	bool allowUpdateAfterSet = false;
 
 	size_t hashCode = Utility::g_hashStart;
 
@@ -2317,17 +2316,8 @@ DescriptorSetLayoutPtr Device::CreateDescriptorSetLayout(const RootParameter& ro
 			flags |= VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT;
 		}
 
-		uint32_t numDescriptors = 1;
 		const bool isArray = HasAnyFlag(range.flags, DescriptorRangeFlags::Array | DescriptorRangeFlags::VariableSizedArray);
-
-		if (isArray)
-		{
-
-		}
-		else
-		{
-			numDescriptors = range.numDescriptors;
-		}
+		const uint32_t numDescriptors = isArray ? 1 : range.numDescriptors;
 
 		uint32_t currentBindingIndex = GetRegisterClass(range.descriptorType);
 
@@ -2366,11 +2356,6 @@ DescriptorSetLayoutPtr Device::CreateDescriptorSetLayout(const RootParameter& ro
 	};
 
 	VkDescriptorSetLayoutCreateFlags layoutFlags = VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
-
-	if (allowUpdateAfterSet)
-	{
-		layoutFlags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT;
-	}
 
 	VkDescriptorSetLayoutCreateInfo info{ 
 		.sType			= VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
