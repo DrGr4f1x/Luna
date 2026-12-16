@@ -36,7 +36,48 @@ protected:
 	void InitPipeline();
 
 protected:
+	struct SceneConstants
+	{
+		Math::Matrix4 projectionMatrix{ Math::kIdentity };
+		Math::Matrix4 viewMatrix{ Math::kIdentity };
+		Math::Matrix4 modelMatrix{ Math::kIdentity };
+		Math::Vector3 cameraPosition{ Math::kZero };
+	};
+	SceneConstants m_sceneConstants;
+
+	struct Lights
+	{
+		Math::Vector4 lights[4];
+	};
+	Lights m_lights;
+
+	// Constant buffers
+	Luna::GpuBufferPtr m_sceneConstantBuffer;
+	Luna::GpuBufferPtr m_lightConstantBuffer;
+
 	// Root signature, graphics PSO
 	Luna::RootSignaturePtr m_rootSignature;
 	Luna::GraphicsPipelinePtr m_graphicsPipeline;
+
+	// Materials
+	struct Material
+	{
+		struct
+		{
+			float roughness;
+			float metallic;
+			float r, g, b;
+		} params{};
+		std::string name;
+		Material() {}
+		Material(const std::string& name, Luna::Color color, float r, float m)
+		{
+			this->name = name;
+			params.roughness = r;
+			params.metallic = m;
+			params.r = color.R();
+			params.g = color.G();
+			params.b = color.B();
+		}
+	};
 };

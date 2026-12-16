@@ -36,11 +36,12 @@ ConstantBuffer<Lights> lights : BINDING(b1, 1);
 
 struct PushConstants
 {
-	VK_OFFSET(12)	float roughness;
-	VK_OFFSET(16)	float metallic;
-	VK_OFFSET(20) 	float r;
-	VK_OFFSET(24)   float g;
-	VK_OFFSET(28)   float b;
+	float3 objectPosition; // Only used by the vertex shader, left here for correct alignment of material values.
+	float roughness;
+	float metallic;
+	float r;
+	float g;
+	float b;
 };
 
 VK_PUSH_CONSTANT
