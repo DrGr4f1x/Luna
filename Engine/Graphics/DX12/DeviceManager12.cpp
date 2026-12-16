@@ -398,20 +398,6 @@ void DeviceManager::CreateDeviceResources()
 {
 	m_dxgiRLOHelper.doReport = m_desc.enableValidation;
 
-	if (m_desc.enableValidation)
-	{
-		wil::com_ptr<ID3D12Debug> debugInterface;
-		if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugInterface))))
-		{
-			debugInterface->EnableDebugLayer();
-			LogInfo(LogDirectX) << "Enabled D3D12 debug layer." << endl;
-		}
-		else
-		{
-			LogWarning(LogDirectX) << "Failed to enable D3D12 debug layer." << endl;
-		}
-	}
-
 	if (m_bIsDeveloperModeEnabled && !m_bIsRenderDocAvailable)
 	{
 		if (SUCCEEDED(D3D12EnableExperimentalFeatures(1, &D3D12ExperimentalShaderModels, nullptr, nullptr)))
@@ -447,6 +433,22 @@ void DeviceManager::CreateDeviceResources()
 		{
 			LogFatal(LogDirectX) << "Failed to create ID3D12DeviceFactory." << endl;
 			return;
+		}
+
+		// Devices created from a device factory ignore the global debug layer setting (D3D12GetDebugInterface),
+		// so the debug layer must be enabled on the factory itself, before device creation.
+		if (m_desc.enableValidation)
+		{
+			wil::com_ptr<ID3D12Debug> debugInterface;
+			if (SUCCEEDED(m_deviceFactory->GetConfigurationInterface(CLSID_D3D12Debug, IID_PPV_ARGS(&debugInterface))))
+			{
+				debugInterface->EnableDebugLayer();
+				LogInfo(LogDirectX) << "Enabled D3D12 debug layer." << endl;
+			}
+			else
+			{
+				LogWarning(LogDirectX) << "Failed to enable D3D12 debug layer." << endl;
+			}
 		}
 	}
 
@@ -1096,6 +1098,10 @@ void DeviceManager::InstallDebugCallback()
 #endif
 		m_dxInfoQueue->PushStorageFilter(&newFilter);
 		m_dxInfoQueue->RegisterMessageCallback(DebugMessageCallback, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &m_callbackCookie);
+	}
+	else
+	{
+		LogWarning(LogDirectX) << "Failed to get ID3D12InfoQueue1, debug layer messages will not be logged." << endl;
 	}
 }
 

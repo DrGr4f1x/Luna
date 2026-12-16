@@ -22,6 +22,9 @@
 // Macro wrapping [[vk::push_constant]]
 #define VK_PUSH_CONSTANT [[vk::push_constant]]
 
+// Macro wrapping [[vk::offset(x)]]
+#define VK_OFFSET(x) [[vk::offset(x)]]
+
 #define VK_DESCRIPTOR_SET(dset) ,space##dset
 
 #define BINDING(reg, set) register(reg VK_DESCRIPTOR_SET(set))
@@ -40,6 +43,9 @@
 
 // Macro wrapping [[vk::push_constant]]
 #define VK_PUSH_CONSTANT
+
+// Macro wrapping [[vk::offset(x)]]
+#define VK_OFFSET(x)
 
 #define VK_DESCRIPTOR_SET(dset)
 

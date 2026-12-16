@@ -829,8 +829,7 @@ Luna::ComputePipelinePtr Device::CreateComputePipeline(const ComputePipelineDesc
 	{
 		wil::com_ptr<ID3DBlob> pOutBlob, pErrorBlob;
 
-		HRESULT res = m_device->CreateComputePipelineState(&d3d12PipelineDesc, IID_PPV_ARGS(&pPipelineState));
-		ThrowIfFailed(res);
+		assert_succeeded(m_device->CreateComputePipelineState(&d3d12PipelineDesc, IID_PPV_ARGS(&pPipelineState)));
 
 		SetDebugName(pPipelineState, pipelineDesc.name);
 
@@ -1901,8 +1900,7 @@ GraphicsPipelinePtr Device::CreateGraphicsPipelineStream(TPipelineStream& pipeli
 		pipelineStateStreamDesc.pPipelineStateSubobjectStream = &pipelineStream;
 		pipelineStateStreamDesc.SizeInBytes = sizeof(pipelineStream);
 
-		HRESULT res = m_device2->CreatePipelineState(&pipelineStateStreamDesc, IID_PPV_ARGS(&pPipelineState));
-		ThrowIfFailed(res);
+		assert_succeeded(m_device2->CreatePipelineState(&pipelineStateStreamDesc, IID_PPV_ARGS(&pPipelineState)));
 
 		SetDebugName(pPipelineState, pipelineDesc.name);
 
@@ -1961,8 +1959,7 @@ MeshletPipelinePtr Device::CreateMeshletPipelineStream(TPipelineStream& pipeline
 		pipelineStateStreamDesc.pPipelineStateSubobjectStream = &pipelineStream;
 		pipelineStateStreamDesc.SizeInBytes = sizeof(pipelineStream);
 
-		HRESULT res = m_device2->CreatePipelineState(&pipelineStateStreamDesc, IID_PPV_ARGS(&pPipelineState));
-		ThrowIfFailed(res);
+		assert_succeeded(m_device2->CreatePipelineState(&pipelineStateStreamDesc, IID_PPV_ARGS(&pPipelineState)));
 
 		SetDebugName(pPipelineState, pipelineDesc.name);
 

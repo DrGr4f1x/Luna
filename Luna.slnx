@@ -68,6 +68,9 @@
     </Project>
     <Project Path="Apps/OIT/OIT.vcxproj" Id="72676fd8-e9ab-4aaf-b8ef-5fe198f6b98e" />
     <Project Path="Apps/ParallaxOcclusion/ParallaxOcclusion.vcxproj" Id="0b66f8f3-476a-4272-960f-02fc8a14e91e" />
+    <Project Path="Apps/PbrBasic/PbrBasic.vcxproj" Id="d757cbe7-f39a-4931-9be2-b6ad60c6ccd4">
+      <BuildDependency Project="Tools/ShaderCompiler/ShaderCompiler.csproj" />
+    </Project>
     <Project Path="Apps/Pipelines/Pipelines.vcxproj" Id="9f32e4f0-21d0-465e-8fc8-f4d1d4aaa06a">
       <BuildDependency Project="Tools/ShaderCompiler/ShaderCompiler.csproj" />
     </Project>
