@@ -365,10 +365,10 @@ struct DeviceCaps
 		// Bigger
 		uint32_t getMemoryDesc2 : 1; // "GetXxxMemoryDesc2" support (VK: requires "maintenance4", D3D: supported)
 		uint32_t enhancedBarriers : 1; // VK: supported, D3D12: requires "AgilitySDK", D3D11: unsupported
-		uint32_t swapChain : 1; // NRISwapChain
-		uint32_t rayTracing : 1; // NRIRayTracing
-		uint32_t meshShader : 1; // NRIMeshShader
-		uint32_t lowLatency : 1; // NRILowLatency
+		uint32_t swapChain : 1;
+		uint32_t rayTracing : 1;
+		uint32_t meshShader : 1;
+		uint32_t lowLatency : 1;
 		uint32_t micromap : 1; // see "Micromap"
 		uint32_t deviceAddressCommands : 1;
 

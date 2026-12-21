@@ -1,4 +1,5 @@
 {
+  "builtin-baseline": "a2f9862da6d88040a8537fb9b8cb24deaa9a196b",
   "dependencies": [
     "assimp",
     "d3d12-memory-allocator",
@@ -17,7 +18,7 @@
     "stb",
     "vk-bootstrap",
     "volk",
-    "vulkan-memory-allocator"
-  ],
-  "builtin-baseline": "a2f9862da6d88040a8537fb9b8cb24deaa9a196b"
+    "vulkan-memory-allocator",
+    "nlohmann-json"
+  ]
 }
