@@ -1,5 +1,5 @@
 {
-  "builtin-baseline": "a2f9862da6d88040a8537fb9b8cb24deaa9a196b",
+  "builtin-baseline": "e4e116f290dc08017df15ff8e200d7e237597c14",
   "dependencies": [
     "assimp",
     "d3d12-memory-allocator",
